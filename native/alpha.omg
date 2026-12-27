@@ -1,0 +1,36 @@
+// A rasterizer stores RGBA8 with RGB multiplied by alpha. PNG stores
+// unassociated RGB. Round once to the nearest straight-alpha channel.
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+
+machine channel(value: u8, alpha: u8) -> u8 {
+    let a: u32 = alpha as u32;
+    transition {
+        a == 0u32 -> 0u8,
+        value >= alpha -> 255u8,
+        _ -> |cv|::narrow_u32_to_u8_wrapping(((value as u32) * 255u32 + a / 2u32) / a)
+    }
+}
+
+// Keep the original alpha byte and reuse the input buffer. Fully opaque
+// pixels are already in the correct representation.
+public machine straighten(pixels: @mutable [u8], index: u64) terminates? {
+    transition index <= 67108860u64 && index + 3u64 < pixels.length {
+        false -> {},
+        true -> pixel(pixels, index)
+    }
+}
+
+machine pixel(pixels: @mutable [u8], index: u64)
+requires index <= 67108860u64 && index + 3u64 < pixels.length
+terminates? {
+    let a: u8 = pixels[index + 3u64];
+    match a == 255u8 {
+        true -> {},
+        false -> {
+            pixels[index] = channel(pixels[index], a);
+            pixels[index + 1u64] = channel(pixels[index + 1u64], a);
+            pixels[index + 2u64] = channel(pixels[index + 2u64], a);
+        }
+    };
+    transition { _ -> straighten(pixels, index + 4u64) }
+}

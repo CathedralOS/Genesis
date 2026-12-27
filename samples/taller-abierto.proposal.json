@@ -1,0 +1,40 @@
+{
+  "base": "e0749c947c9f3be965d2557322599a245a23bd3d134bb0f4f4060c503565737f",
+  "ops": [
+    {
+      "op": "set",
+      "id": "title",
+      "values": {
+        "text": "TALLER\nABIERTO"
+      }
+    },
+    {
+      "op": "set",
+      "id": "date",
+      "values": {
+        "text": "SÁB  14.06\nDOM  15.06"
+      }
+    },
+    {
+      "op": "set",
+      "id": "hours",
+      "values": {
+        "text": "11 a 19 h\nEntrada libre"
+      }
+    },
+    {
+      "op": "set",
+      "id": "venue",
+      "values": {
+        "text": "Nave n.º 8\nEntrada sur"
+      }
+    },
+    {
+      "op": "set",
+      "id": "series",
+      "values": {
+        "text": "GENESIS / CICLO DE TALLERES"
+      }
+    }
+  ]
+}

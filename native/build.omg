@@ -1,0 +1,46 @@
+use {omega}/language/core/hardware/x86_64.omg as x86;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use main.omg as app;
+use {omega}/build/dependency.omg;
+use {omega}/language/core/authority/process_authority.omg;
+use {omega}/language/core/process/process_exit.omg;
+
+machine build(builder: @mutable BuildPlan) {
+    builder.product = BuildProduct::Application { name: "genesis_png" };
+    builder.cpu_features.linux_x86_64[0] = CpuFeatureSetting::<|x86|::Feature>::Set { feature: |x86|::Feature::Avx2, policy: CpuFeaturePolicy::Guaranteed };
+    builder.cpu_features.linux_x86_64[1] = CpuFeatureSetting::<|x86|::Feature>::Set { feature: |x86|::Feature::Pclmulqdq, policy: CpuFeaturePolicy::Guaranteed };
+    let system: DependencyDescription = |dependency|::from_source(Source::Bundled { name: "system" });
+    let allowed: [BoundaryServiceReference; 4] = [
+        Build::service::<|process_authority|::StandardInput>(builder),
+        Build::service::<|process_authority|::StandardOutput>(builder),
+        Build::service::<|vm|::OsPageMemory>(builder),
+        Build::service::<|process_exit|::ProcessExit>(builder)
+    ];
+    _ = |dependency|::add(builder, system, @allowed[..]);
+    _ = Build::dependency(builder, |dependency|::from_source(Source::Git {
+        repository: "https://github.com/CathedralOS/omega-prism.git",
+        revision: "aecc62c38a638a5735795f4fab17d1e0511ffce8",
+        selection: PackageSelection::Named { package: "prism_png" }
+    }));
+    _ = Build::dependency(builder, |dependency|::from_source(Source::Git {
+        repository: "https://github.com/CathedralOS/omega-prism.git",
+        revision: "aecc62c38a638a5735795f4fab17d1e0511ffce8",
+        selection: PackageSelection::Named { package: "prism_jpeg" }
+    }));
+    _ = Build::dependency(builder, |dependency|::from_source(Source::Git {
+        repository: "https://github.com/CathedralOS/omega-prism.git",
+        revision: "aecc62c38a638a5735795f4fab17d1e0511ffce8",
+        selection: PackageSelection::Named { package: "prism_frame" }
+    }));
+    _ = Build::dependency(builder, |dependency|::from_source(Source::Git {
+        repository: "https://github.com/CathedralOS/omega-prism.git",
+        revision: "aecc62c38a638a5735795f4fab17d1e0511ffce8",
+        selection: PackageSelection::Named { package: "prism_dsp" }
+    }));
+    Build::bind(builder, linux_x86_64::ProgramEntry, |app|::main);
+    Build::bind(builder, linux_arm64::ProgramEntry, |app|::main);
+    Build::bind(builder, windows_x86_64::ProgramEntry, |app|::main);
+    Build::bind(builder, windows_arm64::ProgramEntry, |app|::main);
+    Build::bind(builder, macos_arm64::ProgramEntry, |app|::main);
+    Build::bind(builder, macos_x86_64::ProgramEntry, |app|::main);
+}

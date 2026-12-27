@@ -1,0 +1,110 @@
+// Decode and re-encode a still PNG without carrying ancillary chunks into
+// the document. Keep only the previous and current scanlines between calls.
+use {prism_png}/png.omg as png;
+use {prism_dsp}/entropy/deflate.omg as deflate;
+use {prism_dsp}/filter/png.omg as filter;
+use {prism_frame}/layout.omg as layout;
+use {system}/console/console.omg as console;
+use {system}/filesystem/filesystem.omg as fs;
+use {system}/virtual_memory/pages.omg as pages;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as process;
+
+data Transcoder {
+    decoder: |png|::RowDecoder;
+    encoder: |png|::RowEncoder;
+    work: |deflate|::DeflateScratch;
+    window: [u8; 33048];
+    filtered: [u8; 16385];
+    previous: [u8; 16384];
+    current: [u8; 16384];
+}
+
+public machine asset(src: @[u8]) -> i32
+terminates? reaches |vm|::OsPageMemory + |process|::StandardOutput {
+    let result: i32 = match src.length <= 8388608u64 {
+        false -> 2,
+        true -> match |pages|::allocate_bytes(8388608u64) {
+            |pages|::ZeroedAllocation::<u8>::Failed -> 3,
+            |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+                mutable output: |pages|::PageBuffer<u8> = move storage;
+                let status: i32 = normalize(src, |pages|::as_mut_slice(@mutable output));
+                |pages|::release_plain::<u8>(move output);
+                status
+            }
+        }
+    };
+    result
+}
+
+machine normalize(src: @[u8], dst: @mutable [u8]) -> i32
+requires src.length <= 8388608u64
+terminates? reaches |process|::StandardOutput {
+    let limits: |layout|::Limits = |layout|::Limits {
+        max_width: 4096u32, max_height: 4096u32, max_pixels: 16777216u64, max_memory: 67174400u64
+    };
+    let p: |png|::ProbeResult = |png|::probe(src, limits);
+    transition p.status == 0u8 && !p.interlaced && p.bit_depth == 8u8
+        && (p.color_type == 6u8 || p.color_type == 2u8) && p.transparency == 0u64
+        && p.row_bytes > 0u64 && p.row_bytes <= 16384u64 && dst.length <= 8388608u64 {
+        false -> 6,
+        true -> begin(src, dst, limits, p)
+    }
+}
+
+machine scan(src: @[u8], dst: @mutable [u8], t: @mutable Transcoder, stride: u64, left: u32) -> i32
+requires src.length <= 8388608u64 && dst.length <= 8388608u64 && stride <= 16384u64
+terminates? reaches |process|::StandardOutput {
+    let status: u8 = |png|::decode_row(src, @mutable t.decoder, @mutable t.window[..],
+        @mutable t.filtered[..], @t.previous[..stride], @mutable t.current[..stride]);
+    transition status == 0u8 {
+        false -> 6,
+        true -> encode(src, dst, t, stride, left)
+    }
+}
+
+machine send(bytes: @[u8]) -> i32
+terminates? reaches |process|::StandardOutput {
+    let sent: |fs|::IoResult = |console|::Console::write_stdout_bytes(bytes);
+    let complete: bool8 = match sent {
+        |fs|::IoResult::Ok { count } -> count == bytes.length,
+        _ -> false
+    };
+    transition complete {
+        true -> 0,
+        false -> 5
+    }
+}
+
+machine begin(src: @[u8], dst: @mutable [u8], limits: |layout|::Limits, p: |png|::ProbeResult) -> i32
+requires src.length <= 8388608u64 && dst.length <= 8388608u64 && p.row_bytes <= 16384u64
+terminates? reaches |process|::StandardOutput {
+    mutable t: Transcoder;
+    let reader: u8 = |png|::begin_decode_rows(src, limits, @mutable t.decoder);
+    let writer: u8 = |png|::begin_rows(dst, @mutable t.work, @mutable t.encoder,
+        p.desc.width, p.desc.height, p.color_type, 8u8, 1u8);
+    transition reader == 0u8 && writer == 0u8 {
+        true -> scan(src, dst, @mutable t, p.row_bytes, p.desc.height),
+        false -> 6
+    }
+}
+
+machine encode(src: @[u8], dst: @mutable [u8], t: @mutable Transcoder, stride: u64, left: u32) -> i32
+requires src.length <= 8388608u64 && dst.length <= 8388608u64 && stride <= 16384u64
+terminates? reaches |process|::StandardOutput {
+    let result: |png|::EncodeResult = |png|::encode_row(dst, @mutable t.work, @mutable t.encoder,
+        @t.current[..stride], @t.previous[..stride], @mutable t.filtered[..]);
+    transition {
+        result.status != 0u8 -> 4,
+        left > 1u32 && result.bytes_written == 0u64 -> next_row(src, dst, t, stride, left - 1u32),
+        left == 1u32 && result.bytes_written > 0u64 && result.bytes_written <= dst.length -> send(@dst[..result.bytes_written]),
+        _ -> 6
+    }
+}
+
+machine next_row(src: @[u8], dst: @mutable [u8], t: @mutable Transcoder, stride: u64, left: u32) -> i32
+requires src.length <= 8388608u64 && dst.length <= 8388608u64 && stride <= 16384u64
+terminates? reaches |process|::StandardOutput {
+    |filter|::unfilter_none(@t.current[..], @mutable t.previous[..], stride);
+    transition { _ -> scan(src, dst, t, stride, left) }
+}

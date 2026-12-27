@@ -1,0 +1,144 @@
+// JPEG input is decoded to straight opaque RGBA once. Only normalized PNG
+// pixels cross the worker boundary. Embedded profiles and EXIF stay local.
+use encode.omg as encode;
+use {prism_jpeg}/jpeg.omg as jpeg;
+use {prism_jpeg}/types.omg as types;
+use {prism_frame}/layout.omg as layout;
+use {system}/virtual_memory/pages.omg as pages;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as process;
+
+public machine asset(src: @[u8]) -> i32
+requires src.length <= 8388608u64
+terminates? reaches |vm|::OsPageMemory + |process|::StandardOutput {
+    let limits: |layout|::Limits = |layout|::Limits {
+        max_width: 4096u32, max_height: 4096u32, max_pixels: 16777216u64, max_memory: 268435456u64
+    };
+    let info: |types|::JpegImageInfo = |jpeg|::probe_image(src, limits, |layout|::PixelFormat::Rgba8, false);
+    transition info.status == 0u8 && info.width > 0u32 && info.width <= 4096u32
+        && info.height > 0u32 && info.height <= 4096u32 && info.out_bytes <= 67108864u64
+        && info.out_bytes == (info.width as u64) * (info.height as u64) * 4u64
+        && info.scratch_bytes <= 268435456u64 - info.out_bytes {
+        true -> allocate(src, limits, info),
+        false -> 8
+    }
+}
+
+machine allocate(src: @[u8], limits: |layout|::Limits, info: |types|::JpegImageInfo) -> i32
+requires src.length <= 8388608u64 && info.out_bytes <= 67108864u64 && info.scratch_bytes <= 268435456u64
+terminates? reaches |vm|::OsPageMemory + |process|::StandardOutput {
+    let size: u64 = |vm|::page_round_up_4k(info.out_bytes);
+    let result: i32 = match |pages|::allocate_bytes(size) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> 3,
+        |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+            mutable buffer: |pages|::PageBuffer<u8> = move storage;
+            let pixels: @mutable [u8] = |pages|::as_mut_slice(@mutable buffer);
+            let code: i32 = match info.out_bytes <= pixels.length {
+                true -> decode(src, limits, info, @mutable pixels[..info.out_bytes]),
+                false -> 3
+            };
+            |pages|::release_plain::<u8>(move buffer);
+            code
+        }
+    };
+    result
+}
+
+machine decode(src: @[u8], limits: |layout|::Limits, info: |types|::JpegImageInfo, pixels: @mutable [u8]) -> i32
+requires src.length <= 8388608u64 && pixels.length <= 67108864u64 && info.scratch_bytes <= 268435456u64
+terminates? reaches |vm|::OsPageMemory + |process|::StandardOutput {
+    // Reuse the scratch allocation for rotated output after decode.
+    let scratch: u64 = match info.metadata.orientation > 1u8 && info.scratch_bytes < pixels.length {
+        true -> pixels.length,
+        false -> info.scratch_bytes
+    };
+    let size: u64 = |vm|::page_round_up_4k(scratch);
+    let result: i32 = match |pages|::allocate_bytes(size) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> 3,
+        |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+            mutable buffer: |pages|::PageBuffer<u8> = move storage;
+            let work: @mutable [u8] = |pages|::as_mut_slice(@mutable buffer);
+            let code: i32 = match scratch <= work.length && scratch <= 268435456u64 {
+                true -> write(src, limits, pixels, @mutable work[..scratch]),
+                false -> 3
+            };
+            |pages|::release_plain::<u8>(move buffer);
+            code
+        }
+    };
+    result
+}
+
+machine write(src: @[u8], limits: |layout|::Limits, pixels: @mutable [u8], work: @mutable [u8]) -> i32
+requires src.length <= 8388608u64 && pixels.length <= 67108864u64 && work.length <= 268435456u64
+terminates? reaches |vm|::OsPageMemory + |process|::StandardOutput {
+    let info: |types|::JpegImageInfo = |jpeg|::decode_to(src, limits, |layout|::PixelFormat::Rgba8, false, pixels, work);
+    let tag: u8 = info.metadata.orientation;
+    transition {
+        info.status != 0u8 || info.out_bytes != pixels.length -> 8,
+        tag == 1u8 -> |encode|::destination(info.width, info.height, @pixels[..], 8388608u64),
+        tag >= 2u8 && tag <= 8u8 && pixels.length <= work.length
+            && info.width > 0u32 && info.width <= 4096u32 && info.height > 0u32 && info.height <= 4096u32
+            -> orient(@pixels[..], @mutable work[..pixels.length], info.width, info.height, tag),
+        _ -> 8
+    }
+}
+
+machine orient(src: @[u8], dst: @mutable [u8], w: u32, h: u32, tag: u8) -> i32
+requires w > 0u32 && w <= 4096u32 && h > 0u32 && h <= 4096u32
+terminates? reaches |vm|::OsPageMemory + |process|::StandardOutput {
+    let ok: bool8 = rotate(src, dst, w as u64, h as u64, tag, 0u64);
+    transition {
+        !ok -> 8,
+        tag >= 5u8 -> |encode|::destination(h, w, @dst[..], 8388608u64),
+        _ -> |encode|::destination(w, h, @dst[..], 8388608u64)
+    }
+}
+
+machine rotate(src: @[u8], dst: @mutable [u8], w: u64, h: u64, tag: u8, i: u64) -> bool8
+requires w > 0u64 && w <= 4096u64 && h > 0u64 && h <= 4096u64
+terminates? {
+    transition i < w * h && i <= 16777215u64 {
+        true -> pixel(src, dst, w, h, tag, i, i % w, i / w),
+        false -> i == w * h
+    }
+}
+
+machine pixel(src: @[u8], dst: @mutable [u8], w: u64, h: u64, tag: u8, i: u64, x: u64, y: u64) -> bool8
+requires w > 0u64 && w <= 4096u64 && h > 0u64 && h <= 4096u64 && i <= 16777215u64
+terminates? {
+    let u: u64 = match x < w && (tag == 2u8 || tag == 3u8 || tag == 7u8 || tag == 8u8) {
+        true -> w - 1u64 - x, false -> x
+    };
+    let v: u64 = match y < h && (tag == 3u8 || tag == 4u8 || tag == 6u8 || tag == 7u8) {
+        true -> h - 1u64 - y, false -> y
+    };
+    let index: u64 = match u < w && v < h {
+        true -> match tag >= 5u8 { true -> u * h + v, false -> v * w + u },
+        false -> 16777216u64
+    };
+    transition index <= 16777215u64 {
+        true -> store(src, dst, w, h, tag, i + 1u64, i * 4u64, index * 4u64),
+        false -> false
+    }
+}
+
+machine store(src: @[u8], dst: @mutable [u8], w: u64, h: u64, tag: u8, next: u64, from: u64, to: u64) -> bool8
+requires w > 0u64 && w <= 4096u64 && h > 0u64 && h <= 4096u64
+terminates? {
+    transition from <= 67108860u64 && from + 3u64 < src.length && to <= 67108860u64 && to + 3u64 < dst.length {
+        true -> copy_pixel(src, dst, w, h, tag, next, from, to),
+        false -> false
+    }
+}
+
+machine copy_pixel(src: @[u8], dst: @mutable [u8], w: u64, h: u64, tag: u8, next: u64, from: u64, to: u64) -> bool8
+requires w > 0u64 && w <= 4096u64 && h > 0u64 && h <= 4096u64
+    && from <= 67108860u64 && from + 3u64 < src.length && to <= 67108860u64 && to + 3u64 < dst.length
+terminates? {
+    dst[to] = src[from];
+    dst[to + 1u64] = src[from + 1u64];
+    dst[to + 2u64] = src[from + 2u64];
+    dst[to + 3u64] = src[from + 3u64];
+    transition { _ -> rotate(src, dst, w, h, tag, next) }
+}

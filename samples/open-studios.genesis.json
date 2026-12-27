@@ -1,0 +1,21 @@
+{
+  "genesis":1, "title":"Open Studios",
+  "width":960, "height":600, "frames":96, "fps":24, "background":"#21122f",
+  "layers":[
+    {"id":"bloom","name":"Vermilion petals","type":"ellipse","x":729,"y":283,"width":362,"height":79,"copies":8,"turn":22.5,"rotation":11.25,"fill":"#ff572e",
+      "tracks":{"rotation":[{"frame":0,"value":11.25},{"frame":95,"value":56.25}],"scale":[{"frame":0,"value":0.7,"ease":"smooth"},{"frame":42,"value":1},{"frame":63,"value":1,"ease":"smooth"},{"frame":95,"value":0.7}]}},
+    {"id":"silk","name":"Pink filaments","type":"ellipse","x":729,"y":283,"width":278,"height":80,"copies":16,"turn":11.25,"stroke":"#ffbedf","strokeWidth":2,"fill":"none",
+      "tracks":{"rotation":[{"frame":0,"value":45},{"frame":95,"value":0}],"scale":[{"frame":0,"value":0.48,"ease":"smooth"},{"frame":28,"value":1},{"frame":60,"value":1,"ease":"smooth"},{"frame":95,"value":0.48}]}},
+    {"id":"core","name":"Pollen","type":"ellipse","x":729,"y":283,"width":93,"height":93,"fill":"#21122f"},
+    {"id":"spark","name":"Golden star","type":"ellipse","x":729,"y":283,"width":67,"height":12,"copies":4,"turn":45,"fill":"#ffe473","tracks":{"rotation":[{"frame":0,"value":0},{"frame":95,"value":180}]}},
+    {"id":"signature","name":"Workshop mark","type":"ellipse","x":70,"y":59,"width":40,"height":12,"copies":4,"turn":45,"fill":"#ff582f"},
+    {"id":"series","name":"Series","type":"text","x":107,"y":65,"text":"GENESIS / WORKSHOP SERIES","font":"mono","size":16,"weight":700,"spacing":1,"fill":"#ffcce6"},
+    {"id":"number","name":"Issue","type":"text","x":908,"y":65,"align":"right","text":"VOL. 04","font":"mono","size":16,"weight":700,"spacing":1,"fill":"#ffcce6"},
+    {"id":"rule","name":"Hairline","type":"rect","x":480,"y":487,"width":854,"height":1.5,"fill":"#935e86"},
+    {"id":"date","name":"Date","type":"text","x":51,"y":533,"text":"SAT  06.14\nSUN  06.15","size":18,"font":"mono","weight":700,"lineHeight":1.3,"fill":"#ffe473"},
+    {"id":"venue","name":"Venue","type":"text","x":480,"y":533,"align":"center","text":"Warehouse No. 8\nSouth entrance","size":18,"lineHeight":1.3,"fill":"#ffcce6"},
+    {"id":"hours","name":"Hours","type":"text","x":909,"y":533,"align":"right","text":"11 AM – 7 PM\nFree admission","size":18,"lineHeight":1.3,"fill":"#ffcce6"},
+    {"id":"title","name":"Event title","type":"text","x":45,"y":268,"text":"OPEN\nSTUDIOS","weight":700,"size":114,"lineHeight":0.88,"spacing":-5,"fill":"#fff1df",
+      "entrance":{"duration":15,"stagger":7,"rise":56},"span":{"fadeOut":10}}
+  ]
+}

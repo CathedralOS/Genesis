@@ -1,0 +1,102 @@
+use {omega}/language/core/wire/wire.omg as wire;
+use {omega}/language/core/collections/slice.omg as slice;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+
+// Source frames [first, stop), encoded as "trim 24..96\n".
+public data Trim [copy] {
+    #0 first: u64;
+    #1 stop: u64;
+}
+
+public data PlainText { case V1; }
+
+machine width(n: u64, count: u64) -> u64
+requires count <= 20u64
+ensures result <= 20u64
+terminates by 20u64 - count {
+    transition {
+        n < 10u64 || count == 20u64 -> count,
+        _ -> width(n / 10u64, count + 1u64)
+    }
+}
+
+machine digits(out: @mutable [u8], end: u64, n: u64)
+requires end > 0u64 && end <= out.length
+terminates by end {
+    out[end - 1u64] = |cv|::narrow_u64_to_u8_wrapping(48u64 + n % 10u64);
+    transition {
+        n >= 10u64 && end > 1u64 -> digits(out, end - 1u64, n / 10u64),
+        _ -> {}
+    }
+}
+
+public WriteTrim satisfies |wire|::Encode<PlainText, Trim> {
+    machine encode(value: @Trim, out: @mutable [u8], written: @mutable u64) {
+        let split: u64 = 5u64 + width(value.first, 1u64);
+        let end: u64 = split + 2u64 + width(value.stop, 1u64);
+        let count: u64 = match value.first < value.stop && split + 1u64 < out.length && end < out.length {
+            true -> {
+                _ = |slice|::copy_range::<u8>("trim ", out, 0u64, 0u64, 5u64);
+                digits(out, split, value.first);
+                out[split] = 46u8;
+                out[split + 1u64] = 46u8;
+                digits(out, end, value.stop);
+                out[end] = 10u8;
+                end + 1u64
+            },
+            false -> 0u64
+        };
+        $written = count;
+    }
+}
+
+data Number { n: u64; next: u64; }
+
+// A zero cursor signals a missing digit, a leading zero or overflow.
+machine number(bytes: @[u8], pos: u64, n: u64, first: bool8) -> Number
+requires pos <= bytes.length
+terminates by bytes.length - pos {
+    let c: u64 = match pos < bytes.length {
+        true -> bytes[pos] as u64,
+        false -> 0u64
+    };
+    let invalid: Number = Number { n: 0u64, next: 0u64 };
+    let done: Number = Number { n: n, next: pos };
+    transition {
+        first && (c < 48u64 || c > 57u64) -> invalid,
+        c < 48u64 || c > 57u64 -> done,
+        !first && n == 0u64 -> invalid,
+        n > 1844674407370955161u64 || (n == 1844674407370955161u64 && c > 53u64) -> invalid,
+        _ -> number(bytes, pos + 1u64, n *% 10u64 +% (c - 48u64), false)
+    }
+}
+
+public ReadTrim satisfies |wire|::StrictDecode<PlainText, Trim> {
+    machine decode_strict(bytes: @[u8]) -> |wire|::DecodeResult<Trim> {
+        let decoded: |wire|::DecodeResult<Trim> = match bytes.length >= 10u64 && bytes.length <= 48u64 {
+            true -> parse(bytes),
+            false -> |wire|::DecodeResult::Invalid
+        };
+        decoded
+    }
+}
+
+machine parse(bytes: @[u8]) -> |wire|::DecodeResult<Trim>
+requires bytes.length >= 10u64 && bytes.length <= 48u64 {
+    let a: Number = number(bytes, 5u64, 0u64, true);
+    let end: u64 = bytes.length - 1u64;
+    let result_value: |wire|::DecodeResult<Trim> = match a.next > 5u64 && a.next <= bytes.length - 4u64 {
+        true -> {
+            let b: Number = number(bytes, a.next + 2u64, 0u64, true);
+            let ok: bool8 = |slice|::bytes_equal(@bytes[0u64..5u64], "trim ") &&
+                bytes[a.next] == 46u8 && bytes[a.next + 1u64] == 46u8 &&
+                b.next == end && bytes[end] == 10u8 && a.n < b.n;
+            match ok {
+                true -> |wire|::DecodeResult::Sound { value: Trim { first: a.n, stop: b.n } },
+                false -> |wire|::DecodeResult::Invalid
+            }
+        },
+        false -> |wire|::DecodeResult::Invalid
+    };
+    result_value
+}

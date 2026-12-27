@@ -1,0 +1,8 @@
+{
+  "base": "195708c348e62cb37035722c7c6333bd5258f0de62f06b95ddf7e4f556e5768b",
+  "ops": [
+    {"op":"set","id":"bell","values":{"fill":"#27c4cb","stroke":"#b8fff2"}},
+    {"op":"set","id":"mantle","values":{"fill":"#37dfc0"}},
+    {"op":"set","id":"rim","values":{"fill":"#156eab","stroke":"#8ff8ff"}}
+  ]
+}

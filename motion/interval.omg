@@ -1,0 +1,12 @@
+// Inclusive layer visibility. Durations count transitions between frames,
+// so a fade of one goes from transparent to opaque on the next frame.
+// The document validator reserves at least one fully exposed sample.
+public machine exposure(frame: u64, first: u64, last: u64, rise: u64, fall: u64) -> u64
+requires frame <= 65535u64 && first <= 65535u64 && last <= 65535u64 {
+    transition {
+        frame < first || frame > last -> 0u64,
+        rise > 0u64 && frame - first < rise -> (frame - first) * 65535u64 / rise,
+        fall > 0u64 && last - frame < fall -> (last - frame) * 65535u64 / fall,
+        _ -> 65535u64
+    }
+}

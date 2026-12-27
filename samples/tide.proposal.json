@@ -1,0 +1,45 @@
+{
+  "base": "176ef962c107a19823e8c6486074b8065e7056382285308e7297232a6d197ef3",
+  "ops": [
+    {
+      "op": "key",
+      "id": "medusa",
+      "property": "rotation",
+      "frame": 24,
+      "value": -13,
+      "ease": "smooth"
+    },
+    {
+      "op": "key",
+      "id": "medusa",
+      "property": "rotation",
+      "frame": 48,
+      "value": 8,
+      "ease": "smooth"
+    },
+    {
+      "op": "key",
+      "id": "medusa",
+      "property": "y",
+      "frame": 48,
+      "value": 300,
+      "ease": "smooth"
+    },
+    {
+      "op": "key",
+      "id": "medusa",
+      "property": "y",
+      "frame": 72,
+      "value": 352,
+      "ease": "smooth"
+    },
+    {
+      "op": "key",
+      "id": "medusa",
+      "property": "scale",
+      "frame": 48,
+      "value": 0.78,
+      "ease": "smooth"
+    }
+  ]
+}

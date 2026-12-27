@@ -1,0 +1,20 @@
+{
+  "genesis": 1,
+  "title": "Phase Shift",
+  "width": 1200, "height": 900, "frames": 181, "fps": 30,
+  "background": "#eceade",
+  "layers": [
+    {"id":"sun","type":"ellipse","name":"Solar disc","x":833,"y":438,"width":550,"height":550,"fill":"#ff541d","tracks":{"scale":[{"frame":0,"value":1,"ease":"smooth"},{"frame":90,"value":0.83,"ease":"smooth"},{"frame":180,"value":1}]}},
+    {"id":"orbit","type":"ellipse","name":"Orbital field","x":833,"y":438,"width":650,"height":202,"rotation":-23,"fill":"none","stroke":"#1c1c1a","strokeWidth":3.6,"copies":28,"turn":4,"tracks":{"rotation":[{"frame":0,"value":-73,"ease":"smooth"},{"frame":90,"value":32,"ease":"smooth"},{"frame":180,"value":-73}]}},
+    {"id":"core","type":"ellipse","name":"Aperture","x":833,"y":438,"width":100,"height":100,"fill":"#1c1c1a"},
+    {"id":"mark","type":"ellipse","name":"Registration","x":68,"y":67,"width":26,"height":26,"fill":"#ff541d","locked":true},
+    {"id":"series","type":"text","name":"Series","x":98,"y":76,"text":"FORM STUDIES    /    001","font":"mono","weight":700,"size":24,"fill":"#1c1c1a"},
+    {"id":"edition","type":"text","x":972,"y":76,"text":"VOL.  01—03","font":"mono","size":25,"fill":"#1c1c1a"},
+    {"id":"phase","type":"text","x":41,"y":337,"text":"Phase","size":162,"weight":700,"spacing":-11,"fill":"#1c1c1a"},
+    {"id":"shift","type":"text","x":41,"y":479,"text":"Shift","size":162,"weight":700,"spacing":-11,"fill":"#1c1c1a"},
+    {"id":"caption","type":"text","x":54,"y":569,"text":"Motion and geometry","size":30,"fill":"#1c1c1a"},
+    {"id":"rule","type":"rect","x":600,"y":788,"width":1090,"height":3,"fill":"#1c1c1a","locked":true},
+    {"id":"footer","type":"text","x":54,"y":850,"text":"GENESIS    /    MOTION SERIES","font":"mono","size":23,"fill":"#1c1c1a"},
+    {"id":"number","type":"text","x":1021,"y":850,"text":"FIG. 01  +","font":"mono","size":23,"fill":"#1c1c1a"}
+  ]
+}

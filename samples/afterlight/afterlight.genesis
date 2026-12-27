@@ -1,0 +1,182 @@
+genesis 1 24 Afterlight
+media a1 144 a1.jpg
+media a2 216 a2.jpg
+media a3 96 a3.jpg
+media a4 144 a4.jpg
+media a5 168 a5.jpg
+media a6 120 a6.jpg
+media a7 144 a7.jpg
+media a8 216 a8.jpg
+media a9 96 a9.jpg
+media a10 144 a10.jpg
+media a11 168 a11.jpg
+media a12 120 a12.jpg
+media a13 144 a13.jpg
+media a14 216 a14.jpg
+media a15 96 a15.jpg
+media a16 144 a16.jpg
+media a17 168 a17.jpg
+media a18 120 a18.jpg
+media a19 96 a19.jpg
+media a20 120 a20.jpg
+media a21 144 a21.jpg
+media a22 96 a22.jpg
+media a23 120 a23.jpg
+media a24 144 a24.jpg
+recipe a22 80 @s3 dfbc799ea3fb8c8a Continue the selected sky across the pass
+recipe a23 45 a22 a4edf08ba0f13b8f Match the last frame at the signal tower
+recipe a24 60 a22,a23 f82519641ed0f540 Resolve the horizon into evening
+shot s1 a19 Departure
+take s1 a19 open Departure
+take s1 a6 open Aurora
+take s1 a8 open Blue hour
+shot s2 a20 The ridge
+take s2 a20 open The ridge
+take s2 a9 open Twilight
+take s2 a11 open Burnout
+shot s3 a1 First light
+take s3 a1 open Eclipse
+take s3 a2 keep Icefall
+take s3 a3 open Solar flare
+take s3 a4 open Nightfall
+take s3 a5 keep Dust veil
+take s3 a6 open Aurora
+take s3 a7 open Rose sky
+take s3 a8 keep Blue hour
+take s3 a9 open Twilight
+take s3 a10 open Tundra
+take s3 a11 open Burnout
+take s3 a12 open Violet
+take s3 a13 open Solstice
+take s3 a14 open Viridian
+take s3 a15 open Ember
+take s3 a16 open Nocturne
+take s3 a17 open Arrival
+take s3 a18 open Glacier
+shot s4 a22 Crossing
+take s4 a22 open Crossing
+take s4 a15 open Ember
+take s4 a17 open Arrival
+shot s5 a23 The signal
+take s5 a23 open The signal
+take s5 a18 open Glacier
+take s5 a2 open Icefall
+shot s6 a24 Homeward
+take s6 a24 open Homeward
+take s6 a3 open Solar flare
+take s6 a5 open Dust veil
+branch b0 - Main cut
+cut b0 s1 * follow
+cut b0 s2 * follow
+cut b0 s3 * follow
+cut b0 s4 * follow
+cut b0 s5 * follow
+cut b0 s6 * follow
+branch b1 b0 Long exposure
+cut b1 s1 * follow
+cut b1 s2 a9 follow
+cut b1 s3 * hold trim 0..144
+cut b1 s4 * follow
+cut b1 s5 * follow
+cut b1 s6 * follow
+branch b2 b1 Slow passage
+cut b2 s1 * follow
+cut b2 s2 * follow
+cut b2 s3 * follow
+cut b2 s4 * follow
+cut b2 s5 * follow
+cut b2 s6 * follow
+branch b3 b1 Still horizon
+cut b3 s1 * follow
+cut b3 s2 * follow
+cut b3 s3 * trim 24..132
+cut b3 s4 a15 follow
+cut b3 s5 * follow
+cut b3 s6 * follow
+branch b4 b0 Cold open
+cut b4 s1 * follow
+cut b4 s2 * follow
+cut b4 s3 * follow
+cut b4 s4 * follow
+cut b4 s5 a2 follow
+cut b4 s6 * follow
+branch b5 b4 Blue shift
+cut b5 s1 * follow
+cut b5 s2 * follow
+cut b5 s3 * hold trim 0..144
+cut b5 s4 * follow
+cut b5 s5 * follow
+cut b5 s6 a3 follow
+branch b6 b4 Short cut
+cut b6 s2 * follow
+cut b6 s3 * follow
+cut b6 s4 * follow
+cut b6 s6 * follow
+branch b7 b0 Sunrise
+cut b7 s1 * follow
+cut b7 s2 a9 follow
+cut b7 s3 * trim 24..132
+cut b7 s4 * follow
+cut b7 s5 * follow
+cut b7 s6 * follow
+branch b8 b7 Warm grade
+cut b8 s1 * follow
+cut b8 s2 * follow
+cut b8 s3 * follow
+cut b8 s4 * follow
+cut b8 s5 * follow
+cut b8 s6 * follow
+branch b9 b7 Overcast
+cut b9 s1 * follow
+cut b9 s2 * follow
+cut b9 s3 * hold trim 0..144
+cut b9 s4 a15 follow
+cut b9 s5 * follow
+cut b9 s6 * follow
+branch b10 b7 Teaser
+cut b10 s2 * follow
+cut b10 s3 * follow
+cut b10 s4 * follow
+cut b10 s6 * follow
+branch b11 b0 Dark ending
+cut b11 s1 * follow
+cut b11 s2 * follow
+cut b11 s3 * trim 24..132
+cut b11 s4 * follow
+cut b11 s5 * follow
+cut b11 s6 a3 follow
+branch b12 b11 Festival cut
+cut b12 s1 a8 follow
+cut b12 s2 * follow
+cut b12 s3 * follow
+cut b12 s4 * follow
+cut b12 s5 * follow
+cut b12 s6 * follow
+branch b13 b11 Extended
+cut b13 s1 * follow
+cut b13 s2 a9 follow
+cut b13 s3 * hold trim 0..144
+cut b13 s4 * follow
+cut b13 s5 * follow
+cut b13 s6 * follow
+branch b14 b11 Vertical draft
+cut b14 s1 * follow
+cut b14 s2 * follow
+cut b14 s3 * follow
+cut b14 s4 * follow
+cut b14 s5 * follow
+cut b14 s6 * follow
+branch b15 b11 Last transmission
+cut b15 s1 * follow
+cut b15 s2 * follow
+cut b15 s3 * trim 24..132
+cut b15 s4 a15 follow
+cut b15 s5 * follow
+cut b15 s6 * follow
+branch b16 b11 Solitary
+cut b16 s1 * follow
+cut b16 s2 * follow
+cut b16 s3 * follow
+cut b16 s4 * follow
+cut b16 s5 a2 follow
+cut b16 s6 * follow

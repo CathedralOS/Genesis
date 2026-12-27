@@ -1,0 +1,130 @@
+// PCM16 processing for an audible range of a recording. Positions count
+// samples per channel from the first audible sample of the full timeline.
+use {system}/console/console.omg as console;
+use {system}/filesystem/filesystem.omg as fs;
+use {omega}/language/core/authority/process_authority.omg as io;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+
+machine scale(word: u64, gain: u64, distance: u64, duration: u64) -> u64
+requires word <= 65535u64 && gain <= 200u64 && distance <= 4194304u64 && duration > 0u64 && duration <= 4194304u64 {
+    let magnitude: u64 = match word >= 32768u64 {
+        true -> 65536u64 - word,
+        false -> word
+    };
+    let scaled: u64 = (magnitude * gain * distance + duration * 50u64) / (duration * 100u64);
+    transition {
+        word >= 32768u64 && scaled >= 32768u64 -> 32768u64,
+        word >= 32768u64 && scaled > 0u64 -> 65536u64 - scaled,
+        scaled > 32767u64 -> 32767u64,
+        _ -> scaled
+    }
+}
+
+// Use the lower ramp in an overlap. Round only once, after applying gain.
+machine level(word: u64, gain: u64, left: u64, right: u64, rise: u64, fall: u64) -> u64
+requires word <= 65535u64 && gain <= 200u64 && left <= 4194304u64 && right <= 4194304u64
+    && rise <= 4194304u64 && fall <= 4194304u64 {
+    transition {
+        left < rise && left * fall <= right * rise -> scale(word, gain, left, rise),
+        right < fall -> scale(word, gain, right, fall),
+        _ -> scale(word, gain, 1u64, 1u64)
+    }
+}
+
+machine process(buf: @mutable [u8], pos: u64, channels: u64, gain: u64, start: u64, length: u64, rise: u64, fall: u64)
+requires buf.length <= 4096u64 && channels >= 1u64 && channels <= 2u64 && gain <= 200u64
+    && start <= 4194304u64 && length <= 4194304u64 && rise <= 4194304u64 && fall <= 4194304u64
+terminates? {
+    let index: u64 = start + pos / (2u64 * channels);
+    transition {
+        pos < buf.length && pos + 1u64 < buf.length && index < length -> change(buf, pos, channels, gain, start, length, rise, fall, index),
+        _ -> {}
+    }
+}
+
+machine change(buf: @mutable [u8], pos: u64, channels: u64, gain: u64, start: u64, length: u64, rise: u64, fall: u64, index: u64)
+requires buf.length <= 4096u64 && pos < buf.length && pos + 1u64 < buf.length && channels >= 1u64 && channels <= 2u64 && gain <= 200u64
+    && start <= 4194304u64 && index < length && length <= 4194304u64 && rise <= 4194304u64 && fall <= 4194304u64
+terminates? {
+    let word: u64 = (buf[pos] as u64) + (buf[pos + 1u64] as u64) * 256u64;
+    let value: u64 = level(word, gain, index, length - index - 1u64, rise, fall);
+    buf[pos] = |cv|::narrow_u64_to_u8_wrapping(value);
+    buf[pos + 1u64] = |cv|::narrow_u64_to_u8_wrapping(value >> 8u64);
+    process(buf, pos + 2u64, channels, gain, start, length, rise, fall);
+}
+
+machine read_exact(dst: @mutable [u8], offset: u64) -> bool8
+terminates? blocks? reaches |io|::StandardInput {
+    transition offset < dst.length {
+        false -> offset == dst.length,
+        true -> blocks? read_chunk(dst, offset)
+    }
+}
+
+machine read_chunk(dst: @mutable [u8], offset: u64) -> bool8
+requires offset < dst.length
+terminates? blocks? reaches |io|::StandardInput {
+    let r: |fs|::IoResult = blocks? |console|::Console::read_stdin_bytes(@mutable dst[offset..]);
+    let count: u64 = match r {
+        |fs|::IoResult::Ok { count } -> count,
+        _ -> 0u64
+    };
+    transition count > 0u64 && count <= dst.length - offset {
+        true -> blocks? read_exact(dst, offset + count),
+        false -> false
+    }
+}
+
+machine stream(buf: @mutable [u8; 4096], channels: u64, gain: u64, start: u64, length: u64, count: u64, rise: u64, fall: u64)
+requires channels >= 1u64 && channels <= 2u64 && gain <= 200u64 && start <= length && length <= 4194304u64
+    && count <= length - start && rise <= 4194304u64 && fall <= 4194304u64
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    let capacity: u64 = 2048u64 / channels;
+    let take: u64 = match count > capacity {
+        true -> capacity,
+        false -> count
+    };
+    let size: u64 = take * channels * 2u64;
+    let complete: bool8 = match size > 0u64 && size <= 4096u64 {
+        false -> false,
+        true -> match blocks? read_exact(@mutable buf[..size], 0u64) {
+            false -> false,
+            true -> {
+                process(@mutable buf[..size], 0u64, channels, gain, start, length, rise, fall);
+                let sent: |fs|::IoResult = |console|::Console::write_stdout_bytes(@buf[..size]);
+                let ok: bool8 = match sent {
+                    |fs|::IoResult::Ok { count as written } -> written == size,
+                    _ -> false
+                };
+                ok
+            }
+        }
+    };
+    transition complete && take < count {
+        true -> blocks? stream(buf, channels, gain, start + take, length, count - take, rise, fall),
+        false -> {}
+    }
+}
+
+machine number(a: u8, b: u8, c: u8, d: u8) -> u64 {
+    (a as u64) | ((b as u64) << 8u64) | ((c as u64) << 16u64) | ((d as u64) << 24u64)
+}
+
+public machine render(channels: u64, gain: u64, rate: u64, fade_in: u64, fade_out: u64)
+requires rate <= 65535u64 && fade_in <= 65535u64 && fade_out <= 65535u64
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    mutable header: [u8; 12];
+    mutable buf: [u8; 4096];
+    let ready: bool8 = blocks? read_exact(@mutable header[..], 0u64);
+    let start: u64 = number(header[0], header[1], header[2], header[3]);
+    let length: u64 = number(header[4], header[5], header[6], header[7]);
+    let count: u64 = number(header[8], header[9], header[10], header[11]);
+    let rise: u64 = (fade_in * rate + 500u64) / 1000u64;
+    let fall: u64 = (fade_out * rate + 500u64) / 1000u64;
+    transition {
+        ready && channels >= 1u64 && channels <= 2u64 && gain <= 200u64 && rate >= 8000u64 && rate <= 48000u64
+            && start <= length && length <= 4194304u64 && count <= length - start && rise <= 4194304u64 && fall <= 4194304u64 ->
+                blocks? stream(@mutable buf, channels, gain, start, length, count, rise, fall),
+        _ -> {}
+    }
+}

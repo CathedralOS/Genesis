@@ -1,0 +1,12 @@
+// Local Git integration fixture. The five package trees stay byte-identical
+// to the Prism revision named in native/build.omg.
+use {omega}/build/workspace.omg;
+
+machine build(builder: @mutable BuildPlan) {
+    let png: WorkspaceMembers = |workspace|::with_member(builder, WorkspaceMembers {}, "codecs/image/png");
+    let jpeg: WorkspaceMembers = |workspace|::with_member(builder, png, "codecs/image/jpeg");
+    let frame: WorkspaceMembers = |workspace|::with_member(builder, jpeg, "frame");
+    let wav: WorkspaceMembers = |workspace|::with_member(builder, frame, "codecs/audio/wav");
+    let all: WorkspaceMembers = |workspace|::with_member(builder, wav, "dsp");
+    builder.product = BuildProduct::Workspace { members: all };
+}

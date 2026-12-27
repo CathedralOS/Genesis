@@ -1,0 +1,40 @@
+// Compare premultiplied RGBA over both black and white. Take the larger
+// distance in each channel so changes in coverage survive on either matte.
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+
+machine distance(left: u32, right: u32) -> u32 {
+    transition left >= right {
+        true -> left - right,
+        false -> right - left
+    }
+}
+
+machine channel(left: u8, right: u8, a: u8, b: u8) -> u8 {
+    let x: u32 = match left <= a { true -> left as u32, false -> a as u32 };
+    let y: u32 = match right <= b { true -> right as u32, false -> b as u32 };
+    let black: u32 = distance(x, y);
+    let white: u32 = distance(x + (255u32 - (a as u32)), y + (255u32 - (b as u32)));
+    |cv|::narrow_u32_to_u8_wrapping(match black >= white { true -> black, false -> white })
+}
+
+// The first frame becomes an opaque difference image. The second begins
+// exactly one frame later and is only read during this pass.
+public machine compare(pixels: @mutable [u8], size: u64, i: u64, j: u64) terminates? {
+    transition size <= 67108864u64 && i <= 67108860u64 && i + 3u64 < size
+        && j <= 134217724u64 && i + 3u64 < pixels.length && j + 3u64 < pixels.length {
+        false -> {},
+        true -> pixel(pixels, size, i, j)
+    }
+}
+
+machine pixel(pixels: @mutable [u8], size: u64, i: u64, j: u64)
+requires i <= 67108860u64 && j <= 134217724u64 && i + 3u64 < pixels.length && j + 3u64 < pixels.length
+terminates? {
+    let a: u8 = pixels[i + 3u64];
+    let b: u8 = pixels[j + 3u64];
+    pixels[i] = channel(pixels[i], pixels[j], a, b);
+    pixels[i + 1u64] = channel(pixels[i + 1u64], pixels[j + 1u64], a, b);
+    pixels[i + 2u64] = channel(pixels[i + 2u64], pixels[j + 2u64], a, b);
+    pixels[i + 3u64] = 255u8;
+    transition { _ -> compare(pixels, size, i + 4u64, j + 4u64) }
+}

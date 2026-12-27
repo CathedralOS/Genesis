@@ -1,0 +1,67 @@
+// One little-endian u32 byte count followed by exactly one WAV file.
+use wave.omg as wave;
+use {system}/console/console.omg as console;
+use {system}/filesystem/filesystem.omg as fs;
+use {system}/virtual_memory/pages.omg as pages;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/process/process_exit.omg as exit;
+use {omega}/language/core/authority/process_authority.omg as process;
+
+machine read_exact(dst: @mutable [u8], offset: u64) -> bool8
+terminates? blocks? reaches |process|::StandardInput {
+    transition offset < dst.length {
+        false -> offset == dst.length,
+        true -> blocks? read_chunk(dst, offset)
+    }
+}
+
+machine read_chunk(dst: @mutable [u8], offset: u64) -> bool8
+requires offset < dst.length
+terminates? blocks? reaches |process|::StandardInput {
+    let r: |fs|::IoResult = blocks? |console|::Console::read_stdin_bytes(@mutable dst[offset..]);
+    let count: u64 = match r {
+        |fs|::IoResult::Error { kind as _ } -> 0u64,
+        |fs|::IoResult::Ok { count } -> count
+    };
+    transition count > 0u64 && count <= dst.length - offset {
+        true -> blocks? read_exact(dst, offset + count),
+        false -> false
+    }
+}
+
+machine main() terminates? blocks?
+reaches |vm|::OsPageMemory + |process|::StandardInput + |process|::StandardOutput + |exit|::ProcessExit {
+    let status: i32 = blocks? read_wave();
+    |exit|::ProcessExit::exit_process(status);
+}
+
+machine read_wave() -> i32
+terminates? blocks? reaches |vm|::OsPageMemory + |process|::StandardInput + |process|::StandardOutput {
+    mutable length: [u8; 4];
+    let complete: bool8 = blocks? read_exact(@mutable length[..], 0u64);
+    let size: u64 = (length[0] as u64) | ((length[1] as u64) << 8u64)
+        | ((length[2] as u64) << 16u64) | ((length[3] as u64) << 24u64);
+    let result: i32 = match complete && size >= 46u64 && size <= 8388608u64 {
+        false -> 2,
+        true -> match |pages|::allocate_bytes(|vm|::page_round_up_4k(size)) {
+            |pages|::ZeroedAllocation::<u8>::Failed -> 3,
+            |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+                mutable buffer: |pages|::PageBuffer<u8> = move storage;
+                let bytes: @mutable [u8] = |pages|::as_mut_slice(@mutable buffer);
+                let status: i32 = match size <= bytes.length {
+                    false -> 3,
+                    true -> match blocks? read_exact(@mutable bytes[..size], 0u64) {
+                        false -> 2,
+                        true -> match blocks? |console|::Console::read_byte() {
+                            |console|::ByteRead::Eof -> |wave|::normalize(@bytes[..size]),
+                            _ -> 2
+                        }
+                    }
+                };
+                |pages|::release_plain::<u8>(move buffer);
+                status
+            }
+        }
+    };
+    result
+}

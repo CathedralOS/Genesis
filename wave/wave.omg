@@ -1,0 +1,54 @@
+// Strip non-audio chunks from an interleaved PCM16 recording. Probe once
+// with Prism, then emit one canonical header and the original sample bytes.
+use {prism_wav}/wav.omg as wav;
+use {system}/console/console.omg as console;
+use {system}/filesystem/filesystem.omg as fs;
+use {omega}/language/core/authority/process_authority.omg as process;
+
+machine send(data: @[u8]) -> bool8
+terminates? reaches |process|::StandardOutput {
+    let result: |fs|::IoResult = |console|::Console::write_stdout_bytes(data);
+    transition result {
+        |fs|::IoResult::Ok { count } -> count == data.length,
+        _ -> false
+    }
+}
+
+public machine normalize(data: @[u8]) -> i32
+terminates? reaches |process|::StandardOutput {
+    transition data.length >= 46u64 && data.length <= 8388608u64 {
+        false -> 7,
+        true -> inspect(data)
+    }
+}
+
+machine inspect(data: @[u8]) -> i32
+requires data.length >= 46u64 && data.length <= 8388608u64
+terminates? reaches |process|::StandardOutput {
+    let info: |wav|::WavInfo = |wav|::probe(data);
+    let size: u64 = info.data_size;
+    let start: u64 = info.data_offset;
+    transition {
+        !info.valid || info.audio_format != 1u16 || info.bits_per_sample != 16u16 -> 7,
+        info.sample_rate < 8000u32 || info.sample_rate > 48000u32 -> 7,
+        info.channels != 1u16 && info.channels != 2u16 -> 7,
+        info.block_align != info.channels *% 2u16 -> 7,
+        size > 0u64 && size <= 8388608u64 && start >= 44u64 && start <= data.length
+            && size <= data.length - start && info.block_align > 0u16
+            && size % (info.block_align as u64) == 0u64 -> emit(@data[start..start + size], info.channels, info.sample_rate),
+        _ -> 7
+    }
+}
+
+machine emit(samples: @[u8], channels: u16, rate: u32) -> i32
+requires samples.length <= 8388608u64
+terminates? reaches |process|::StandardOutput {
+    mutable header: [u8; 44];
+    let length: u64 = |wav|::write_pcm_header(@mutable header[..], channels, rate, 16u16, samples.length as u32);
+    let status: i32 = match {
+        length != 44u64 -> 7,
+        send(@header[..]) && send(samples) -> 0,
+        _ -> 3
+    };
+    status
+}
