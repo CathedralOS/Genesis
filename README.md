@@ -111,6 +111,22 @@ The frame command prints active picture inputs with their source frames and the 
 
 JavaScript hosts the DOM, undo history, the [outer text format](workbench/model.js), revision tracking, media handles and file I/O. Omega rasterizes committed strokes and generates edit masks. Canvas supplies glyphs, pointer feedback, image scaling and display. The browser provides decoding, playback, audio mixing and video encoding. There is no native window or GPU backend. CPU filters and full frame transfers can make large previews slow.
 
+### Native filters
+
+Build the [native filter](engine/filter.omg) directly with Omega. This entry point runs without a browser, Node, npm or a GPU. It processes a stream of tightly packed RGBA8 frames at fixed dimensions, reusing one allocation. The following example uses FFmpeg for PNG decoding and encoding.
+
+```sh
+omega build --offline --build-dir build/engine-native engine/build.omg
+filter=build/engine-native/omega-program
+"$filter" --help
+ffmpeg -v error -i input.png -vf scale=1280:720 -pix_fmt rgba -f rawvideo - \
+  | "$filter" grade 1280 720 113 106 68 \
+  | "$filter" blur 1280 720 3 \
+  | ffmpeg -v error -f rawvideo -pixel_format rgba -video_size 1280x720 -i - -frames:v 1 output.png
+```
+
+Set both dimensions to your image size to preserve its aspect ratio. Grade takes brightness, contrast and saturation percentages from 0 to 200, with 100 as neutral. Blur takes a radius from 0 to 60. `mask WIDTH HEIGHT` writes the same inverse-alpha mask as an external edit request. Input and output contain only pixels. Pass audio and timing separately when working with video.
+
 ## Current limits
 
 - Supported formats depend on browser codecs. Try PNG, JPEG, WebP, WAV, MP3, FLAC, Ogg, M4A, MP4 or WebM. Video opens without sound if Web Audio cannot decode its audio track.
