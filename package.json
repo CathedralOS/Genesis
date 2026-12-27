@@ -18,6 +18,8 @@
     "test": "node --test test/*.test.js",
     "build:motion": "node tools/motion.js",
     "build:editor": "npm run build:clock && node tools/workbench.js",
+    "build:portable": "npm run build:editor && npm run example && node tools/portable.js",
+    "test:portable": "node --test test/portable.mjs",
     "example": "node tools/example.js",
     "fixtures": "node tools/fixtures.js",
     "bundle": "node tools/workbench.js && npm run fixtures && node tools/bundle.js && node tools/studio.js",

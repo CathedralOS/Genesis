@@ -23,7 +23,7 @@ function refresh(){
   dismissMenu()
   transport.stop()
   const n=current(),app=$('#app')
-  if(!s.p){s.observer?.disconnect();app.innerHTML=welcome();document.title='Genesis';return}
+  if(!s.p){s.observer?.disconnect();app.innerHTML=welcome(!!$('#example'));document.title='Genesis';return}
   if(!n) s.graph=true
   if(n?.clips&&s.clip>=n.clips.length) s.clip=0
   if(!s.p.nodes.has(s.scope)) s.scope=null
@@ -266,6 +266,14 @@ async function action(command,context={}){
       break
     case 'close': dialog.close();break
     case 'open':case 'import':fileContext=context;dialog.close();$('#file').click();break
+    case 'example':{
+      const data=$('#example')
+      if(!data||s.p||s.busy) return
+      const bytes=Uint8Array.from(atob(data.textContent),c=>c.charCodeAt(0))
+      await load([new File([bytes],'Observatory.zip')])
+      if(s.p?.nodes.has('film')){focus('film');refresh()}
+      break
+    }
     case 'folder':$('#folder').click();break
     case 'project':
       modal('New project',field('Project name','name','Untitled'),'Create',()=>{

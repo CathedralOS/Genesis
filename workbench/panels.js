@@ -12,7 +12,7 @@ export const description=(p,n)=>(visual(n)?n.w+' × '+n.h:'')+(n.type==='image'?
 const count=(p,n)=>p.used.get(n.id).size
 const mark='<svg class="mark" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M31 11A15 15 0 1 0 32 18H18M25 11A10 10 0 1 0 24 26"/></svg>'
 const brand='<button class="brand" data-do="home" title="Home">'+mark+'Genesis</button>'
-export function welcome(){
+export function welcome(example=false){
   let lines=''
   for(let i=0;i<62;i++){
     const x=i*5
@@ -21,7 +21,8 @@ export function welcome(){
   return '<div class="welcome"><header>'+brand+'</header><section><div class="art"><svg viewBox="0 0 620 480" fill="none"><defs><linearGradient id="ink" x1="0" y1="1" x2=".85" y2="0"><stop stop-color="#574334"/><stop offset=".35" stop-color="#ff9355"/><stop offset=".62" stop-color="#ffd0a4"/><stop offset="1" stop-color="#ac5936"/></linearGradient></defs>'+lines+'</svg></div>'+
   '<div class="start"><h1>Open or create</h1><p>Drop an image, recording, video or project here.</p>'+
   '<div class="openers">'+B('open','FolderOpen','Open file','primary')+B('folder','FolderInput','Open project folder')+'</div>'+
-  '<div class="create">'+B('image','Image','New image')+B('timeline','Clapperboard','New timeline')+B('project','Workflow','New project')+'</div></div></section>'+
+  '<div class="create">'+B('image','Image','New image')+B('timeline','Clapperboard','New timeline')+B('project','Workflow','New project')+
+    (example?B('example','CirclePlay','Open example · Observatory'):'')+'</div></div></section>'+
   '<footer><span>Ctrl O &nbsp; Open</span><span>Ctrl V &nbsp; Paste image</span></footer></div>'
 }
 export function header(s,n){
