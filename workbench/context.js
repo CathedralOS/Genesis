@@ -60,7 +60,7 @@ export function graphMenu(s,run){
     menu=document.createElement('div')
     menu.id='context'
     menu.setAttribute('role','menu')
-    menu.innerHTML=btn('image','Image','New image')+btn('timeline','Clapperboard','New timeline')+
+    menu.innerHTML=btn('image','Image','New image')+btn('title','Type','New title')+btn('timeline','Clapperboard','New timeline')+
       btn('import','FolderOpen','Import media')+(src?'<h4>From '+esc(src.label)+'</h4>'+
       compatible(src).map(([op,o])=>btn('addEffect '+op,'Workflow',o.title)).join('')+
       (src.type==='image'&&!src.stale?btn('request','ArrowUpRight','Request image edit'):'')+btn('wrap','Clapperboard','Create timeline from output')+btn('fork','GitFork','Fork'):'')

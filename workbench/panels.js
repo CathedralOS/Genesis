@@ -1,10 +1,11 @@
 import {btn as B,esc as E,icon as I,select,input,fmt} from '../studio/ui.js'
+import {fonts,alignments} from './titles.js'
 import {consumers} from './edits.js'
 import {effects,isEffect,inputs,types,visual,audible,downstream} from './model.js'
 
-export const symbol=n=>n.clips?'Clapperboard':isEffect(n)?'Workflow':n.type==='audio'?'AudioLines':n.type==='image'?'Image':'Film'
+export const symbol=n=>n.op==='title'?'Type':n.clips?'Clapperboard':isEffect(n)?'Workflow':n.type==='audio'?'AudioLines':n.type==='image'?'Image':'Film'
 const small=n=>'<small>'+E(n)+'</small>'
-const label=n=>n.origin?'Edit result':effects[n.op]?.title??(n.clips?'Timeline':types[n.type])
+const label=n=>n.op==='title'?'Title':n.origin?'Edit result':effects[n.op]?.title??(n.clips?'Timeline':types[n.type])
 export const duration=(p,n)=>n.op==='audio'?(n.end-n.start)/1000:n.frames/p.fps
 export const time=t=>fmt(t)+'.'+String(Math.floor((t+1e-8)*1000)%1000).padStart(3,'0')
 export const description=(p,n)=>(visual(n)?n.w+' × '+n.h:'')+(n.type==='image'?'':(visual(n)?'   /   ':'')+time(duration(p,n)))
@@ -106,7 +107,7 @@ export function graph(s){
   s.box=layout(visible,!!s.scope,s.ports)
   if(local) for(const [id,b] of local.boxes) if(s.box.has(id)) s.box.set(id,{...b})
   const pages=total>batch?'<div class="row pages">'+B('prevPage','ChevronLeft','','','Previous clips',!s.offset)+'Clips '+(s.offset+1)+'–'+Math.min(total,s.offset+batch)+' of '+total+B('nextPage','ChevronRight','','','Next clips',s.offset+batch>=total)+'</div>':''
-  if(!s.p.nodes.size) return '<section class="empty">'+I('Workflow',32)+'<h2>'+E(s.p.title)+'</h2><p>Drop media here to start a graph.</p><div class="row">'+B('import','FolderOpen','Import media','primary')+B('image','Image','New image','outline')+B('timeline','Clapperboard','New timeline','outline')+'</div></section>'
+  if(!s.p.nodes.size) return '<section class="empty">'+I('Workflow',32)+'<h2>'+E(s.p.title)+'</h2><p>Drop media here to start a graph.</p><div class="row">'+B('import','FolderOpen','Import media','primary')+B('image','Image','New image','outline')+B('title','Type','New title','outline')+B('timeline','Clapperboard','New timeline','outline')+'</div></section>'
   return '<div class="toolbar">'+I('Workflow')+(s.scope?B('whole','ArrowLeft','Full graph'):'<b>Project graph</b>')+'<em></em>'+(s.id?B('addEffect','Plus','Operation','outline')+B('wrap','Clapperboard','Create timeline'):B('create','Plus','Create','outline'))+
     '<div class="space"></div>'+B('layout','LayoutGrid','','','Auto arrange')+B('less','ZoomOut','','','Zoom out')+B('fit','Scan','Fit')+B('more','ZoomIn','','','Zoom in')+'</div>'+
     '<div id="map"><div id="world"><svg id="lines">'+wires(s)+'</svg>'+
@@ -143,6 +144,13 @@ export function inspector(s,n){
     content+=group('External edit','<p>'+E(n.origin.note)+'</p>'+B('compare','Columns2','Compare','outline wide')+
       (uses.length?B('use','Link2','Use in…','outline wide','Use this result',n.stale):'')+
       B('view '+n.origin.ref,'CornerDownRight','Open original','wide'))
+  }
+  if(n.op==='title'&&!s.graph){
+    content+='<section id="typeset"><h4>Typography</h4><label>Text<textarea rows="4" id="words">'+E(n.lines.join('\n'))+'</textarea></label>'+
+      select('Typeface','family',fonts.map(f=>[f,f]),n.family)+
+      '<div class="pair">'+select('Weight','weight',[...new Set([300,400,500,600,700,800,900,n.weight])].map(w=>[w,w]),n.weight)+
+      input('Color','ink',n.color,'color')+'</div>'+
+      select('Alignment','align',alignments.map(a=>[a,a]),n.align)+range('size',n.size,Math.max(n.h,n.size),1,'Size · px')+range('x',n.x)+range('y',n.y)+'</section>'
   }
   if(n.type==='image') content+=group('External worker',B('request','ArrowUpRight','Request image edit','wide','Request image edit',n.stale)+B('return','ArrowDownToLine','Import results','wide'))
   if(isEffect(n)){
@@ -197,7 +205,7 @@ export function tracks(s,n){
   const width=Math.max(720,n.frames*px+220),step=Math.max(1,Math.ceil(78/s.px),Math.ceil(n.frames/fps/12000))
   let ruler=''
   for(let at=0;at<width/s.px;at+=step) ruler+='<span style="left:'+at*s.px+'px">'+fmt(at)+'</span>'
-  return '<div class="bar">'+B('addClip','Plus','Add clip','outline')+B('split','Scissors','Split')+B('fork','GitFork','Fork')+
+  return '<div class="bar">'+B('addClip','Plus','Add clip','outline')+B('overlayTitle','Type','Title','','Insert title at playhead')+B('split','Scissors','Split')+B('fork','GitFork','Fork')+
     '<div class="space"></div>'+small(fps+' fps')+B('fitTime','Scan','','','Fit timeline')+B('narrow','ZoomOut','','','Zoom out')+B('wide','ZoomIn','','','Zoom in')+'</div>'+
     '<div id="tracks"><div class="strip" style="width:'+(width+49)+'px"><div class="ruler">'+ruler+'</div>'+
     lanes.map(lane=>'<div class="lane" data-lane="'+lane+'"><strong>'+lane+'</strong>'+n.clips.map((c,i)=>{

@@ -24,6 +24,8 @@ image ID WIDTH HEIGHT LABEL
 video ID WIDTH HEIGHT HAS_SOUND LABEL
 audio ID DURATION_MS IN_MS OUT_MS GAIN FADE_IN_MS FADE_OUT_MS LABEL
 canvas ID WIDTH HEIGHT LABEL
+title ID WIDTH HEIGHT FAMILY WEIGHT SIZE COLOR ALIGN X Y LABEL
+text ID LINE
 edit IMAGE_ID SOURCE_ID SOURCE_REVISION UNIT_CENTS INSTRUCTION
 stroke ID brush|erase|restore #RRGGBB DIAMETER X Y [X Y …]
 timeline ID WIDTH HEIGHT LABEL
@@ -43,3 +45,5 @@ RULE is one of `follow`, `trim FIRST..STOP`, or `hold trim FIRST..STOP` with an 
 Grade and blur process only the picture and pass through sound. Overlay uses both pictures and passes through base sound. Gain and mix preserve the main picture, if present. Mix sums main and scaled bed audio. A timeline can reference any compatible source, operation or timeline. The project graph and reverse uses are computed from these references. Editor undo and graph layout do not affect rendering.
 
 An edit record attaches provenance to a returned PNG. The result has its own media file and editable strokes. Its source edge stays fixed. The revision is a cache key over the source construction using immutable media names. It excludes label and layout. It is not a file signature. A stale edge propagates through consumers without discarding their cached results.
+
+Title sources require one text record per line in display order. FAMILY is sans-serif, serif or monospace. WEIGHT is 100 to 900. SIZE is measured in source pixels, COLOR is a six-digit hex color prefixed by #, and ALIGN is left, center or right. X and Y anchor the block in percentages of its canvas.
