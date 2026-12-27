@@ -1,10 +1,17 @@
 import run from '#genesis-engine'
 
+// Large RGBA planes reserve the size prefix in place. Both transports
+// consume the entire input before writing a response.
+function rasterTable(length){
+  if(length>536870912) throw Error('Raster request exceeds 512 MiB')
+  return new Uint32Array(new ArrayBuffer(length+4),4)
+}
 export function execute(table){
   const bytes=new Uint8Array(table.buffer,table.byteOffset,table.byteLength)
-  const packet=new Uint8Array(bytes.length+4)
+  const inPlace=table.byteOffset===4&&table.buffer.byteLength===bytes.length+4
+  const packet=inPlace?new Uint8Array(table.buffer,0,bytes.length+4):new Uint8Array(bytes.length+4)
   new DataView(packet.buffer).setUint32(0,bytes.length,true)
-  packet.set(bytes,4)
+  if(!inPlace) packet.set(bytes,4)
   run(packet,bytes)
   return table
 }
@@ -103,9 +110,10 @@ export function picturePlan(p,id,t){
 }
 
 export function pixels(mode,params,base,top){
-  const packet=new Uint32Array(4+(base.byteLength+(mode===5?base.byteLength:top?.byteLength??0))/4)
+  if(mode===4&&top?.byteLength!==base.byteLength)throw Error('Layer size mismatch')
+  const packet=rasterTable(16+base.byteLength+(mode===5?base.byteLength:top?.byteLength??0))
   packet.set([mode,...params])
-  const bytes=new Uint8Array(packet.buffer,16)
+  const bytes=new Uint8Array(packet.buffer,packet.byteOffset+16)
   bytes.set(base)
   if(top) bytes.set(top,base.byteLength)
   execute(packet)
@@ -136,4 +144,28 @@ export function moveClip(clip,edge,delta){
   const mode=edge==='left'?10:edge==='right'?11:9
   const [,at,first,length]=edit(mode,clip.at,clip.first,clip.length,Math.abs(delta),Number(delta<0))
   return {at,first,length,rule:edge?held(first,length):clip.rule}
+}
+
+export function paint(base,w,h,strokes,sourceWidth=w,sourceHeight=h){
+  if(!strokes.length)return
+  if(base.byteLength!==w*h*4) throw Error('Invalid canvas size')
+  const start=16+4*Math.ceil(13*w*h/4)
+  const size=strokes.reduce((n,s)=>n+16+s.points.length*4,start)
+  const packet=rasterTable(size)
+  packet.set([13,w,h,start])
+  const plane=new Uint8Array(packet.buffer,packet.byteOffset+16)
+  plane.set(base);plane.set(base,base.length)
+  const sx=w/sourceWidth,sy=h/sourceHeight
+  let pos=start/4
+  for(const {mode,width,color,points} of strokes){
+    const bytes=16+points.length*4
+    packet.set([bytes,['brush','erase','restore'].indexOf(mode),0,Math.max(1,Math.round(width*Math.min(sx,sy)))],pos)
+    const rgba=new Uint8Array(packet.buffer,packet.byteOffset+pos*4+8,4)
+    rgba.set([parseInt(color.slice(1,3),16),parseInt(color.slice(3,5),16),parseInt(color.slice(5,7),16),255])
+    for(let j=0;j<points.length;j++) packet[pos+4+j]=Math.round(points[j]*(j%2?sy:sx))
+    pos+=bytes/4
+  }
+  execute(packet)
+  if(packet[0]) throw Error('Invalid brush path')
+  base.set(plane.subarray(0,base.length))
 }

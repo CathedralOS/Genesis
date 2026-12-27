@@ -41,7 +41,7 @@ terminates? {
     transition { _ -> grade(data,at+4u64,brightness,contrast,saturation) }
 }
 
-machine over(bottom: u8, top: u8, back: u64, front: u64) -> u8
+public machine over(bottom: u8, top: u8, back: u64, front: u64) -> u8
 requires back <= 6502500u64 && front <= 6502500u64 {
     let alpha: u64 = back+front;
     transition alpha == 0u64 {

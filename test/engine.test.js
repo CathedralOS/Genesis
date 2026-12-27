@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {clock} from '../studio/clock.js'
 import {read} from '../workbench/model.js'
-import {picturePlan,moveClip,splitClip,trimAudio,pixels} from '../workbench/core.js'
+import {picturePlan,moveClip,splitClip,trimAudio,pixels,paint} from '../workbench/core.js'
 import {sounds} from '../workbench/sound.js'
 
 const decode=clock(readFileSync('build/clock/genesis_clock.wasm'))
@@ -56,4 +56,36 @@ test('straight alpha, transparent edges and integer grading are reproducible',()
   pic.set([0,0,255,0])
   pixels(5,[3,3,1],pic)
   assert.deepEqual([...pic],Array(9).fill([255,0,0,28]).flat())
+})
+test('Omega paints a path once per pixel, erases it, and restores original translucent RGBA',()=>{
+  const first=new Uint8Array(8*8*4)
+  const center=4*(3*8+3)
+  first.set([120,82,41,155],center)
+  const stroke=(mode,points)=>({mode,color:'#f80307',width:4,points})
+  const dab=stroke('brush',[3,3])
+  const image=first.slice()
+  paint(image,8,8,[dab])
+  assert.deepEqual([...image.slice(center,center+4)],[248,3,7,255])
+  assert.equal(image[3],0)
+  const line=stroke('brush',[1,1,7,7])
+  const a=first.slice(),b=first.slice()
+  paint(a,8,8,[line])
+  paint(b,8,8,[{...line,points:[1,1,7,7,1,1,7,7]}])
+  assert.deepEqual(a,b)
+  assert.equal(a[center+3],255)
+  assert.equal(a[7*4+3],0)
+  const eraser=stroke('erase',[3,3])
+  paint(image,8,8,[eraser])
+  assert.equal(image[center+3],0)
+  paint(first,8,8,[line,eraser,stroke('restore',[3,3])])
+  assert.deepEqual([...first.slice(center,center+4)],[120,82,41,155])
+  assert.equal(first[4*(6*8+6)+3],255)
+  assert.throws(()=>paint(first,8,8,[stroke('brush',[9000,10])]),/brush path/)
+})
+test('external edit mask inverts alpha and defaults to the whole image when opaque',()=>{
+  const image=new Uint8Array([83,18,5,255,50,20,40,90,12,23,34,0])
+  pixels(12,[],image)
+  assert.deepEqual([...image],[0,0,0,255,165,165,165,255,255,255,255,255])
+  pixels(12,[],image)
+  assert.ok(image.every(x=>x===255))
 })
