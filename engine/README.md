@@ -1,6 +1,8 @@
 # Genesis engine
 
-`main.omg` is the common entry point for native and wasm32 WASI builds. It reads a request from standard input, allocates a page buffer, runs a single operation and writes the result to standard output. Only the native Node adapter spawns a process. The browser loads the module once and instantiates it with in-memory streams per request. Neither runtime needs to open project or media files.
+The WASI entry point and the native executable with no arguments both run the packet handler in `main.omg`. It reads a request from standard input, allocates a page buffer, runs a single operation and writes the result to standard output. Only the native Node adapter spawns a process. The browser loads the module once and instantiates it with in-memory streams per request. Neither runtime needs to open project or media files.
+
+With arguments, the native executable uses `filter.omg` to run grade, blur or mask over consecutive frames. Use `--help` to list the commands. It verifies argument counts, dimension bounds and frame boundaries. Exit status 2 signals invalid parameters, 3 indicates allocation failure and 4 reports a partial frame or I/O failure. Complete frames are emitted immediately.
 
 ## Internal packet format
 

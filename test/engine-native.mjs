@@ -34,3 +34,34 @@ test('headless frame inspection agrees across runtimes on both sides of a cut',(
     if(t===6) assert.match(plan,/audio line-1.wav/)
   }
 })
+
+test('native filter streams raw RGBA frames through the editor kernels with no framing bytes',()=>{
+  const w=137,h=127,size=w*h*4
+  const frames=Buffer.alloc(size*4)
+  for(let i=0;i<frames.length;i++)frames[i]=i<size&&i%4===3?255:(i*37+3)%256
+  const dimensions=[String(w),String(h)]
+  for(const [args,header] of [
+    [['grade',...dimensions,'113','106','68'],[3,113,106,68]],
+    [['blur',...dimensions,'5'],[5,w,h,5]],
+    [['mask',...dimensions],[12,0,0,0]]
+  ]){
+    const output=execFileSync(worker,args,{input:frames})
+    assert.equal(output.length,frames.length)
+    for(let start=0;start<frames.length;start+=size){
+      const bytes=16+(header[0]===5?2:1)*size
+      const packet=Buffer.alloc(bytes+4)
+      packet.writeUInt32LE(bytes)
+      Buffer.from(new Uint32Array(header).buffer).copy(packet,4)
+      frames.copy(packet,20,start,start+size)
+      const expected=wasm(packet,Buffer.alloc(bytes))
+      assert.equal(expected.readUInt32LE(),0)
+      assert.ok(expected.subarray(16,16+size).equals(output.subarray(start,start+size)),args[0]+' at '+start)
+    }
+  }
+})
+test('native filter rejects invalid dimensions, extra arguments and partial frames',()=>{
+  const fails=(args,code)=>assert.throws(()=>execFileSync(worker,args.split(' '),{input:Buffer.from([1,2])}),
+    error=>error.status===code&&error.stdout.length===0)
+  for(const bad of ['blur 8193 1 5','mask 1 2 extra','mask 1.0 1','grade 1 1 100 0','grade 1 1 100 100 201','blur 1 1 61','bad']) fails(bad,2)
+  fails('mask 1 1',4)
+})
