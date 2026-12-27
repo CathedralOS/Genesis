@@ -54,9 +54,9 @@ function ports(s,n){
   if(n.id!==s.scope) return null
   return refs.slice(s.offset,s.offset+batch).map((ref,i)=>({ref,index:s.offset+i}))
 }
-function neighborhood(p,id,ports){
+function neighborhood(p,id,ports,extra){
   if(!id) return p
-  const include=new Set([id,...ports.get(id).map(port=>port.ref),...p.used.get(id)])
+  const include=new Set([id,...extra,...ports.get(id).map(port=>port.ref),...p.used.get(id)])
   return {nodes:new Map([...p.nodes].filter(([key])=>include.has(key))),order:p.order.filter(key=>include.has(key))}
 }
 export function layout(p,local,rows){
@@ -71,7 +71,7 @@ export function layout(p,local,rows){
   const depths=[...cols.keys()].sort((a,b)=>a-b)
   for(const col of cols.values()) for(const n of col.items){
     const b=box.get(n.id)
-    b.y+=(height-col.height)/2
+    b.y+=Math.round((height-col.height)/2)
     if(local) b.x=depths.indexOf(n.depth)*294
     else if(n.pos) [b.x,b.y]=n.pos
   }
@@ -100,11 +100,13 @@ export function graph(s){
   const total=s.p.nodes.get(s.scope)?.clips?.length??0
   if(!s.offset||s.offset>=total) s.offset=0
   s.ports=new Map([...s.p.nodes.values()].map(n=>[n.id,ports(s,n)]))
-  const visible=neighborhood(s.p,s.scope,s.ports)
+  const local=s.scope&&s.scope===s.extra?.scope?s.extra:null
+  const visible=neighborhood(s.p,s.scope,s.ports,local?.ids??[])
   s.box=layout(visible,!!s.scope,s.ports)
+  if(local) for(const [id,b] of local.boxes) if(s.box.has(id)) s.box.set(id,{...b})
   const pages=total>batch?'<div class="row pages">'+B('prevPage','ChevronLeft','','','Previous clips',!s.offset)+'Clips '+(s.offset+1)+'–'+Math.min(total,s.offset+batch)+' of '+total+B('nextPage','ChevronRight','','','Next clips',s.offset+batch>=total)+'</div>':''
   if(!s.p.nodes.size) return '<section class="empty">'+I('Workflow',32)+'<h2>'+E(s.p.title)+'</h2><p>Drop media here to start a graph.</p><div class="row">'+B('import','FolderOpen','Import media','primary')+B('image','Image','New image','outline')+B('timeline','Clapperboard','New timeline','outline')+'</div></section>'
-  return '<div class="toolbar">'+I('Workflow')+(s.scope?B('whole','ArrowLeft','Full graph'):'<b>Project graph</b>')+'<em></em>'+B('addEffect','Plus','Operation','outline')+B('wrap','Clapperboard','Create timeline')+
+  return '<div class="toolbar">'+I('Workflow')+(s.scope?B('whole','ArrowLeft','Full graph'):'<b>Project graph</b>')+'<em></em>'+(s.id?B('addEffect','Plus','Operation','outline')+B('wrap','Clapperboard','Create timeline'):B('create','Plus','Create','outline'))+
     '<div class="space"></div>'+B('layout','LayoutGrid','','','Auto arrange')+B('less','ZoomOut','','','Zoom out')+B('fit','Scan','Fit')+B('more','ZoomIn','','','Zoom in')+'</div>'+
     '<div id="map"><div id="world"><svg id="lines">'+wires(s)+'</svg>'+
     [...visible.nodes.values()].map(n=>{

@@ -134,7 +134,10 @@ export function read(text,clock){
       if(op==='position'){
         const n=p.nodes.get(id)
         ensure(n&&args.length===2,'Invalid position')
-        n.pos=[num(0,1000000),num(0,1000000)]
+        n.pos=args.map(v=>{
+          ensure(/^-?\d+$/.test(v)&&Number.isSafeInteger(+v),'Invalid coordinate')
+          return +v
+        })
         continue
       }
       if(op==='stroke'){

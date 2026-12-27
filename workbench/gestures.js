@@ -1,6 +1,7 @@
 import {$,clamp,error} from '../studio/ui.js'
 import {rewire,appendClip} from './model.js'
 import {duration,wires,curve} from './panels.js'
+import {graphPoint} from './context.js'
 import {stroke} from './render.js'
 
 export function transform(s,factor=1,x=$('#map').clientWidth/2,y=$('#map').clientHeight/2){
@@ -40,7 +41,7 @@ export function gestures(s,{refresh,focus,change,load,transport,insert,run}){
   document.ondrop=guard(e=>{
     e.preventDefault();document.body.classList.remove('drop')
     if(dialog.open) return
-    if(e.dataTransfer.files.length) return load([...e.dataTransfer.files]).catch(error)
+    if(e.dataTransfer.files.length) return load([...e.dataTransfer.files],s.graph&&e.target.closest('#map')?{point:graphPoint(s,e)}:{}).catch(error)
     const lane=e.target.closest('.lane')
     if(lane&&drag) insert(drag,lane.dataset.lane,at(e))
     drag=null
@@ -83,7 +84,7 @@ export function gestures(s,{refresh,focus,change,load,transport,insert,run}){
           }else if(dest&&s.p.nodes.get(dest).clips){
             change(p=>appendClip(p,p.nodes.get(dest),id),()=>{focus(dest,true);s.pan=null})
           }else if(!dest&&over?.closest('#map')){
-            focus(id,true);refresh();run('extend')
+            run('extend',{source:id,point:graphPoint(s,ev)})
           }
         })
         return
@@ -92,8 +93,8 @@ export function gestures(s,{refresh,focus,change,load,transport,insert,run}){
       capture(ev=>{
         if(s.scope||Math.hypot(ev.clientX-x,ev.clientY-y)<4&&!moved) return
         moved=true
-        b.x=Math.max(0,Math.round(pos.x+(ev.clientX-x)/pan.z))
-        b.y=Math.max(0,Math.round(pos.y+(ev.clientY-y)/pan.z))
+        b.x=Math.round(pos.x+(ev.clientX-x)/pan.z)
+        b.y=Math.round(pos.y+(ev.clientY-y)/pan.z)
         node.style.left=b.x+'px';node.style.top=b.y+'px'
         $('#lines').innerHTML=wires(s)
       },()=>{
