@@ -1,8 +1,7 @@
 // Original, deterministic matte paintings for the Afterlight workspace.
 import {raster,prism} from '../src/local.js'
 import {execFileSync} from 'node:child_process'
-import {writeFileSync,existsSync,mkdirSync} from 'node:fs'
-mkdirSync('build/atlas',{recursive:true})
+import {existsSync} from 'node:fs'
 const palettes=[
  '151634 673880 e96a80 ffad65 fff3b0 271833 0e0c22',
  '071830 225089 69c8cc fde9bf ffffea 153557 060e22',
@@ -13,7 +12,7 @@ const palettes=[
  '28143b b14171 ff8a68 ffd698 fffdd6 57214a 180f28',
  '080c26 133261 245b9b 629eda fffdd9 0e1c40 05081b'
 ]
-export async function landscape(i,filename){
+export async function landscape(i){
   let state=(i+1)*5557
   const R=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296)
   const rnd=n=>Math.floor(R()*n),pick=list=>list[rnd(list.length)]
@@ -191,8 +190,9 @@ export async function landscape(i,filename){
     for(let channel=k;channel<k+3;channel++)
       bytes[channel]=Math.min(255,Math.max(0,bytes[channel]*(1-.53*(u*u+v*v))+grain))
   }
-  const png=existsSync('build/png/omega-program')?prism({width:w,height:h,pixels:bytes}):image.asPng()
-  const jpg=execFileSync('ffmpeg',['-loglevel','error','-i','pipe:0','-frames:v','1','-q:v','3','-f','mjpeg','pipe:1'],{input:png,maxBuffer:5e6})
-  writeFileSync('build/atlas/'+filename+'.jpg',jpg)
+  // Resvg returns a copy of the pixels. asPng() would omit the grain and vignette.
+  const native=existsSync('build/png/omega-program')
+  const input=native?prism({width:w,height:h,pixels:bytes}):bytes
+  const format=native?[]:['-f','rawvideo','-pixel_format','rgba','-video_size',w+'x'+h]
+  return execFileSync('ffmpeg',['-loglevel','error',...format,'-i','pipe:0','-frames:v','1','-q:v','3','-f','mjpeg','pipe:1'],{input,maxBuffer:5e6})
 }
-for(let i=Number(process.argv[2]||0);i<24;i++) await landscape(i,'a'+(i+1))

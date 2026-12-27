@@ -1,6 +1,7 @@
 // Generate only derived files. The workbench itself contains no sample media.
 import {mkdirSync,writeFileSync,existsSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
+import {landscape} from './landscapes.js'
 import {prism,raster} from '../src/local.js'
 
 const dir='build/atlas/'
@@ -55,5 +56,5 @@ for(let i=0;i<9;i++){
 }
 execFileSync('sh',['tools/voices.sh'],{stdio:'inherit'})
 execFileSync('sh',['tools/reports.sh'],{stdio:'inherit'})
-await import('./landscapes.js')
+for(let i=0;i<24;i++) writeFileSync(dir+'a'+(i+1)+'.jpg',await landscape(i))
 await import('../samples/pelagia.js')

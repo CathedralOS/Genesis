@@ -14,6 +14,8 @@ Ctrl Z and Ctrl Shift Z undo and redo. **Save copy** downloads a rendered file. 
 
 ## Projects
 
+For a small editable example, run `npm run example` after `npm run build:editor`. This requires FFmpeg with Flite. Open `build/Observatory.zip` and double-click **Main cut**. The cut plays the same five-second scene twice with different grades. Edit the title in **First contact** to change both versions. The [project file](samples/observatory.genesis) is plain text. The command generates only its two landscapes and one voice line and works with or without the Prism worker.
+
 Start with **New project**, open multiple files together, or reopen a Genesis ZIP. Unpacked projects can be opened with **Open project folder**. The standalone page holds edits in memory until you download a ZIP with **Save project**. Use the folder workflow for larger projects.
 
 Right-click the canvas to create or import a source. Right-click an asset to see compatible operations, fork it or build a timeline from its output. Adding nodes in the graph preserves your selection and viewport. Double-click a new node to enter its editor.

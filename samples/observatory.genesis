@@ -1,0 +1,19 @@
+genesis 3 24 Observatory
+media ridge 1 a1.jpg
+image ridge 1600 900 Eclipse
+media dusk 1 a6.jpg
+image dusk 1600 900 Last light
+media voice 101 line-1.wav
+audio voice 4208 0 4208 100 80 300 Transmission
+timeline scene 1280 720 First contact
+clip scene V1 ridge 0 100 50 50 100 hold trim 0..60
+clip scene V1 dusk 60 100 50 50 100 hold trim 0..60
+clip scene A1 voice 6 90 50 50 100 follow
+clip scene V2 title1 0 100 50 50 100 hold trim 0..72
+grade amber scene 113 106 68 Pale light
+grade blue scene 100 113 155 Deep color
+timeline film 1280 720 Main cut
+clip film V1 blue 0 100 50 50 100 follow
+clip film V1 amber 120 100 50 50 100 follow
+title title1 1280 720 sans-serif 400 40 #ffffff center 50 77 O B S E R V A T O R Y
+text title1 O B S E R V A T O R Y
