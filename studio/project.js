@@ -131,7 +131,7 @@ export function write(p){
 
 // Non-security cache key for an external worker's exact recipe and inputs.
 // Paths are immutable revisions. A new output always gets a fresh filename.
-function stamp(parts){
+export function stamp(parts){
   let a=0x811c9dc5,b=0x9e3779b9
   for(const c of parts.join('\0')){
     a=Math.imul(a^c.codePointAt(0),16777619)

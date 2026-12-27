@@ -3,6 +3,7 @@ import {readFileSync,writeFileSync,copyFileSync,renameSync,unlinkSync,constants,
 import {createHash,randomUUID} from 'node:crypto'
 import {dirname,join,extname,basename} from 'node:path'
 import {read as parseGraph,write as writeGraph,inputs} from '../workbench/model.js'
+import {checkBrief,attach} from '../workbench/edits.js'
 import {clock} from './clock.js'
 import {edit,impact,parse,write,work,get,mediaPath,quote,active,allClips,audio,readBrief} from './project.js'
 
@@ -31,6 +32,7 @@ function report({changes=[],jobs,cents}){
 async function main([command,file,...args]){
   if(!command||command==='--help') return console.log(`genesis new FILE [TITLE]
 genesis inspect FILE [NODE]
+genesis return FILE edit.brief RESULT.png ...
 genesis plan FILE CANDIDATE
 genesis apply FILE REVISION CANDIDATE
 Legacy library commands
@@ -80,6 +82,31 @@ Indices start at 1. Separate edits with --. See studio/README.md.`)
       const {serve}=await import('./server.js')
       return serve(file,read,hash,(base,body)=>save(file,base,writeGraph(validate(body))),'Genesis-live')
     }
+    if(command==='return'){
+      const [brief,...results]=args
+      const origin=checkBrief(current,readFileSync(brief,'utf8'),results.length)
+      const copies=[]
+      for(const path of results){
+        const data=readFileSync(path)
+        if(data.length<33||data.readBigUInt64BE(0)!==0x89504e470d0a1a0an||data.toString('ascii',12,16)!=='IHDR')
+          throw Error('Expected PNG output')
+        const id='m'+randomUUID().replaceAll('-','')
+        const n={id,op:'image',raw:1,file:id+'.png',w:data.readUInt32BE(16),h:data.readUInt32BE(20),label:basename(path),strokes:[]}
+        attach(current,n,origin)
+        current.nodes.set(id,n)
+        copies.push({id,data,target:join(dirname(file),n.file)})
+      }
+      const body=writeGraph(parseGraph(writeGraph(current),resolve)),written=[]
+      try{
+        for(const {target,data} of copies){
+          writeFileSync(target,data,{flag:'wx'})
+          written.push(target)
+        }
+        save(file,revision,body)
+      }catch(e){for(const path of written) unlinkSync(path);throw e}
+      for(const c of copies) console.log('returned',c.id,'from',origin.ref)
+      return
+    }
     if(!['plan','inspect','apply'].includes(command)) throw Error('Use inspect, plan or apply for a graph project')
     console.log('revision',revision)
     if(command==='apply'&&args.shift()!==revision) throw Error('Stale revision. Run plan again.')
@@ -87,7 +114,8 @@ Indices start at 1. Separate edits with --. See studio/README.md.`)
     for(const id of next.order){
       if(command==='inspect'&&args.length&&id!==args[0]) continue
       const n=next.nodes.get(id),before=current.nodes.get(id)
-      console.log(id,n.op,n.type,n.frames,'frames',before?n.frames-before.frames:'new','inputs',inputs(n).join(',')||'-',n.label)
+      console.log(id,n.op,n.type,n.frames,'frames',before?n.frames-before.frames:'new','inputs',inputs(n).join(',')||'-',n.stale?'stale':'current',n.label)
+      if(n.origin) console.log('  edit',n.origin.cents,'cents',n.origin.note)
       for(const c of n.clips??[]) console.log(' ',c.lane,c.at,c.ref,c.rule,c.conflict?'conflict':c.freeze?'freeze':'ok')
     }
     for(const id of current.order) if(!next.nodes.has(id)) console.log('removed',id)

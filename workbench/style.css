@@ -159,3 +159,8 @@ body.drop:after{content:'Drop to import';display:grid;place-items:center;positio
 #context h4{border-top:1px solid #3e3e43;padding:12px 9px 3px;margin:5px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .view:has(.empty){justify-content:center}
 .view .empty{margin:0;flex:1;align-content:center}
+.old{color:var(--accent);font-weight:500}
+.comparison{display:flex;gap:16px;width:min(82vw,1200px)}
+.comparison>div{flex:1}
+.comparison canvas{display:block;width:100%;max-height:70vh;object-fit:contain;margin-top:8px}
+#estimate{margin-block:10px;color:var(--accent)}

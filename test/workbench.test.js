@@ -78,3 +78,28 @@ test('stored archives validate their payload and central directory',async()=>{
   bytes[55]^=1
   assert.throws(()=>openStored(bytes,()=>true))
 })
+
+import {attach,brief,checkBrief,substitute} from '../workbench/edits.js'
+test('external edits keep immutable provenance, track upstream effects, and ignore layout and labels',()=>{
+  const p=parse('canvas art 20 30 Base\ngrade tone art 100 90 80 Mood\ntimeline cut 60 80 Cut\nclip cut V1 tone 0 100 50 50 100 hold trim 0..10\n')
+  const b=brief(p.nodes.get('tone'),2,40,'Fill')
+  assert.throws(()=>checkBrief(p,b,3))
+  assert.throws(()=>checkBrief(p,b.replace('estimate-cents 80','estimate-cents 2'),1))
+  const origin=checkBrief(p,b,1)
+  const node={op:'image',id:'result',file:'blue.png',raw:1,w:20,h:30,strokes:[],label:'Blue'}
+  assert.throws(()=>attach(p,{...node,w:50},origin))
+  attach(p,node,origin);p.nodes.set('result',node)
+  const next=read(write(p),decode)
+  assert.equal(substitute(next,'result','cut'),1)
+  assert.throws(()=>rewire(next,next.nodes.get('result'),0,'art'))
+  next.nodes.get('art').pos=[-50,20]
+  next.nodes.get('tone').label='Evening'
+  const moved=read(write(next),decode)
+  assert.equal(moved.nodes.get('result').stale,false)
+  moved.nodes.get('tone').brightness=50
+  const updated=read(write(moved),decode)
+  assert.throws(()=>checkBrief(updated,b,1),/changed/)
+  assert.equal(updated.nodes.get('result').stale,true)
+  assert.equal(updated.nodes.get('cut').stale,true)
+  assert.equal(updated.nodes.get('cut').clips[0].ref,'result')
+})

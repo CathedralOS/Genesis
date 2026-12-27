@@ -1,6 +1,6 @@
 // Documents store identities and editing decisions. Stream metadata, dependency
 // order, consumers and clip lengths are derived, never a second source of truth.
-import {mediaPath,kind} from '../studio/project.js'
+import {mediaPath,kind,stamp} from '../studio/project.js'
 export const effects={
   grade:{title:'Color grade',ports:['Picture'],params:[['brightness',0,200,100],['contrast',0,200,100],['saturation',0,200,100]]},
   blur:{title:'Blur',ports:['Picture'],params:[['radius',0,60,6]]},
@@ -9,7 +9,7 @@ export const effects={
   mix:{title:'Mix',ports:['Main','Bed'],params:[['level',0,200,60]]}
 }
 export const isEffect=n=>Object.hasOwn(effects,n.op)
-export const inputs=n=>n.clips?.map(c=>c.ref)??n.refs??[]
+export const inputs=n=>n.origin?[n.origin.ref]:n.clips?.map(c=>c.ref)??n.refs??[]
 export const visual=n=>n.type!=='audio'
 export const audible=n=>n.type==='audio'||n.type==='av'
 export const types={image:'Image',audio:'Audio',video:'Video',av:'Video + audio'}
@@ -94,6 +94,15 @@ export function resolve(p,clock){
         if(!sound&&a.type==='image'&&b.type!=='image') n.type='video'
       }
     }
+    n.stale=src.some(m=>m.stale)
+    if(n.origin){
+      ensure(a.type==='image','Image edit requires an image input')
+      if(a.revision!==n.origin.receipt) n.stale=true
+    }
+    if(n.type==='image'){
+      const row=write({fps:1,title:'Pixels',nodes:new Map([[id,{...n,label:'pixels',pos:undefined}]])})
+      n.revision=stamp([row,...src.map(m=>m.revision)])
+    }
     if(visual(n)) size(n)
     int(n.frames,1)
     visiting.delete(id);order.push(id);n.ready=true
@@ -129,6 +138,13 @@ export function read(text,clock){
         const [lane,ref]=args.splice(0,2)
         ensure(/^[VA][1-9]$/.test(lane)&&p.nodes.get(id)?.clips,'Invalid track')
         p.nodes.get(id).clips.push({lane,ref,at:num(),level:num(0,100),x:num(0,100),y:num(0,100),scale:num(1,400),rule:args.join(' ')})
+        continue
+      }
+      if(op==='edit'){
+        const n=p.nodes.get(id)
+        const ref=args.shift(),receipt=args.shift(),cents=num(0,99999999),note=args.join(' ')
+        ensure(n?.op==='image'&&!n.origin&&/^[0-9a-f]{16}$/.test(receipt)&&note.trim()===note&&note.length>0&&note.length<=2000&&!/[\x00-\x1f\x7f]/.test(note),'Invalid external edit')
+        n.origin={ref,receipt,cents,note}
         continue
       }
       if(op==='position'){
@@ -179,6 +195,7 @@ export function write(p){
       op==='audio'?[n.ms,n.start,n.end,n.gain,n.fadeIn,n.fadeOut]:
       op==='video'?[n.w,n.h,n.sound]:[n.w,n.h]
     put(op,id,...fields,label(n.label))
+    if(n.origin) put('edit',id,n.origin.ref,n.origin.receipt,n.origin.cents,n.origin.note)
     if(n.pos) put('position',id,...n.pos)
     for(const c of n.clips??[]) put('clip',id,c.lane,c.ref,c.at,c.level,c.x,c.y,c.scale,c.rule)
     for(const s of n.strokes??[]) put('stroke',id,s.mode,s.color,s.width,s.points.join(' '))
@@ -192,6 +209,7 @@ export function downstream(p,id){
   return result
 }
 export function rewire(p,n,index,ref){
+  ensure(!n.origin,'An edit keeps its original source')
   ensure(!downstream(p,n.id).has(ref)&&n.id!==ref,'This would create a cycle')
   if(n.clips) n.clips[index].ref=ref
   else n.refs[index]=ref

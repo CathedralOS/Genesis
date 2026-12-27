@@ -24,6 +24,7 @@ image ID WIDTH HEIGHT LABEL
 video ID WIDTH HEIGHT HAS_SOUND LABEL
 audio ID DURATION_MS IN_MS OUT_MS GAIN FADE_IN_MS FADE_OUT_MS LABEL
 canvas ID WIDTH HEIGHT LABEL
+edit IMAGE_ID SOURCE_ID SOURCE_REVISION UNIT_CENTS INSTRUCTION
 stroke ID brush|erase|restore #RRGGBB DIAMETER X Y [X Y …]
 timeline ID WIDTH HEIGHT LABEL
 clip ID TRACK SOURCE START LEVEL X Y SCALE RULE
@@ -40,3 +41,5 @@ Each imported source needs an earlier media record with the same ID. Use one fra
 RULE is one of `follow`, `trim FIRST..STOP`, or `hold trim FIRST..STOP` with an exclusive end. The timeline output ends at the latest placement. A held picture freezes beyond its input, with silence after the sound ends. Fixed spans extending beyond their inputs are reported during planning and block movie export.
 
 Grade and blur process only the picture and pass through sound. Overlay uses both pictures and passes through base sound. Gain and mix preserve the main picture, if present. Mix sums main and scaled bed audio. A timeline can reference any compatible source, operation or timeline. The project graph and reverse uses are computed from these references. Editor undo and graph layout do not affect rendering.
+
+An edit record attaches provenance to a returned PNG. The result has its own media file and editable strokes. Its source edge stays fixed. The revision is a cache key over the source construction using immutable media names. It excludes label and layout. It is not a file signature. A stale edge propagates through consumers without discarding their cached results.

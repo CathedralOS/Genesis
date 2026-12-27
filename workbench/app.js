@@ -5,6 +5,8 @@ import {welcome,header,rail,tabs,editor,graph,inspector,description,duration} fr
 import {output} from '../studio/output.js'
 import {renderer,movie,wave} from './render.js'
 import {graphMenu,placeAdded,compatible} from './context.js'
+import {requestImage} from './request.js'
+import {checkBrief,attach,consumers,substitute} from './edits.js'
 import {player} from './player.js'
 import {gestures,fit,transform} from './gestures.js'
 
@@ -88,6 +90,8 @@ function safeToLeave(){
 }
 async function load(list,context){
   if(!list.length||s.busy) return
+  const ticket=list.find(f=>f.name.endsWith('.brief'))
+  if(!ticket&&context?.results) throw Error('Include edit.brief with the results')
   const opening=list.some(f=>/\.(zip|genesis)$/i.test(f.name))
   s.busy=true
   try{
@@ -100,7 +104,14 @@ async function load(list,context){
     const before=s.p
     const p=fresh?project(title(list[0].name)||'Untitled'):parse(write(s.p))
     const ids=[]
-    for(const file of list) ids.push((await ingest(p,file)).id)
+    if(ticket&&!s.p) throw Error('Open the project that requested the edit first')
+    const origin=ticket?checkBrief(p,await ticket.text(),list.length-1):null
+    for(const file of list){
+      if(file===ticket) continue
+      const n=await ingest(p,file)
+      if(origin) attach(p,n,origin)
+      ids.push(n.id)
+    }
     if(s.p!==before) throw Error('Document changed during import. Please retry.')
     const next=parse(write(p))
     if(fresh){
@@ -112,7 +123,7 @@ async function load(list,context){
         if(!first.sound) notify('Opened as video only. No decodable audio track.')
       }else start(next,ids.length>1)
     }else{
-      const cut=current()?.clips&&!s.graph
+      const cut=!origin&&current()?.clips&&!s.graph
       if(!s.full&&!cut) s.full=true
       change(p=>{
         for(const id of ids) p.nodes.set(id,next.nodes.get(id))
@@ -122,7 +133,8 @@ async function load(list,context){
         }
       },()=>{
         if(cut){s.clip=current().clips.length-ids.length;s.t=current().clips[s.clip].at/s.p.fps}
-        else if(!s.graph){focus(ids.at(-1),true);s.pan=null}
+        else if(!s.graph){focus(origin?.ref??ids.at(-1),true);s.pan=null}
+        if(origin) notify(ids.length+' returned · existing connections preserved')
       },context)
     }
   }finally{s.busy=false}
@@ -277,6 +289,43 @@ async function action(command,context={}){
         run(item.dataset.do,context)
       }
       break
+    case 'request':{
+      const opts=n.origin
+      modal('Request image edit',field('Instructions','note',opts?.note??'')+
+        '<div class="pair">'+input('Variants','count',1,'number','min="1" max="9999"')+
+        input('Cents per result','price',opts?.cents??0,'number','min="0" max="99999999"')+
+        '</div><p id="estimate"></p><p>The ZIP contains this image, a mask and a brief for your worker. Transparent areas form the mask. Opaque images use the entire frame.</p>',
+        'Download request',async()=>{
+          await requestImage(n,s.draw,value('count'),value('price'),value('note'))
+          dialog.close()
+        })
+      $('#note').maxLength=2000
+      const estimate=()=>$('#estimate').textContent='Estimated total $'+(number('count')*number('price')/100).toFixed(2)+' · No provider is called.'
+      $('#count').oninput=$('#price').oninput=estimate;estimate()
+      break
+    }
+    case 'return':
+      modal('Import edit results','<p>Select the original edit.brief together with the finished PNG files. The source must match the request.</p>'+B('files','FolderOpen','Select brief and results','outline'))
+      break
+    case 'files':dialog.close();$('#results').click();break
+    case 'use':{
+      const uses=consumers(s.p,n.origin.ref)
+      const list=uses.map(m=>[m.id,m.label])
+      if(list.length>1) list.push(['*','All '+list.length+' uses'])
+      modal('Use this result',select('Replace original in','target',list)+'<p>All placements in the chosen asset will use this result. The source and alternatives stay available.</p>','Replace',()=>{
+        change(p=>substitute(p,n.id,value('target')))
+        dialog.close()
+      })
+      break
+    }
+    case 'compare':{
+      modal('Original and result','<div class="comparison"><div>Original<canvas id="before"></canvas></div><div>Result<canvas id="after"></canvas></div></div>')
+      for(const [id,el] of [[n.origin.ref,$('#before')],[n.id,$('#after')]]){
+        const img=await s.draw(id,0,1200)
+        el.width=img.width;el.height=img.height;el.getContext('2d').drawImage(img,0,0)
+      }
+      break
+    }
     case 'addClip':addClip();break
     case 'undo':undo(s.undo,s.redo);break
     case 'redo':undo(s.redo,s.undo);break
@@ -364,7 +413,7 @@ document.onchange=e=>{
   const el=e.target,k=el.dataset.range
   try{
     if(el.id==='color'){s.tool='brush';refresh()}
-    if(el.files){load([...el.files],fileContext).catch(error);fileContext=undefined;el.value='';return}
+    if(el.files){load([...el.files],el.id==='results'?{results:true}:fileContext).catch(error);fileContext=undefined;el.value='';return}
     if(el.dataset.connect!=null) change((p,n)=>rewire(p,n,+el.dataset.connect,el.value))
     if(k&&k!=='width') change((p,n)=>{(n.clips?n.clips[s.clip]:n)[k]=+el.value})
   }catch(ex){error(ex);refresh()}
