@@ -1,5 +1,5 @@
 // A narrow WebM writer for one constant-rate VP8 track and optional
-// 48 kHz Opus. Keep encoded payloads in Blob parts until download.
+// 48 kHz Opus. The incremental writer retains just the seek index.
 const bytes=(...values)=>Uint8Array.from(values)
 function uint(n,size=1){
   while(n>=256**size) size++
@@ -42,32 +42,46 @@ function block(packet,base){
   return element(0xa0,element(0xa1,head,data),element(0x75a2,uint(Math.round(discard*1e9/48000),8)))
 }
 
-export function webm(plan,video,audio){
+export function webmMux(plan,audio){
   const info=element(0x1549a966,element(0x2ad7b1,1000000),
     element(0x4489,float(plan.count*1000/plan.view.fps)),element(0x4d80,'Genesis'),element(0x5741,'Genesis'))
   const headers=tracks(plan,audio)
-  // A fixed-width offset keeps the index pointer the same size after layout.
   const seek=offset=>element(0x114d9b74,element(0x4dbb,element(0x53ab,0x1c53bb6b),element(0x53ac,uint(offset,8))))
   let position=seek(0).size+info.size+headers.size
-  const clusters=[],cues=[]
-  const packets=[...video,...(audio?.packets??[])].sort((a,b)=>a.time-b.time)
-  let blocks=[],base=0
-  function finish(){
-    if(!blocks.length) return
-    const cluster=element(0x1f43b675,element(0xe7,base),...blocks)
-    cues.push(element(0xbb,element(0xb3,base),element(0xb7,element(0xf7,1),element(0xf1,position))))
-    clusters.push(cluster)
-    position+=cluster.size
-    blocks=[]
-  }
-  for(const packet of packets){
-    if(!packet.sound && packet.key){
-      finish()
-      base=packet.time
+  const cues=[]
+  return {
+    // Fixed-width segment size and seek offset allow a final in-place patch.
+    header(indexSize=0){
+      return new Blob([ebml,uint(0x18538067),bytes(1),uint(position+indexSize,7),seek(position),info,headers])
+    },
+    cluster(video,audio=[]){
+      if(!video.length||!video[0].key) throw Error('A WebM cluster needs a video key frame')
+      const packets=[...video,...audio].sort((a,b)=>a.time-b.time)
+      const base=video[0].time
+      const chunk=element(0x1f43b675,element(0xe7,base),...packets.map(p=>block(p,base)))
+      cues.push(element(0xbb,element(0xb3,base),element(0xb7,element(0xf7,1),element(0xf1,position))))
+      position+=chunk.size
+      return chunk
+    },
+    index(){
+      const payload=new Blob(cues)
+      return element(0x1c53bb6b,payload)
     }
-    blocks.push(block(packet,base))
   }
-  finish()
-  const segment=element(0x18538067,seek(position),info,headers,...clusters,element(0x1c53bb6b,...cues))
-  return new Blob([ebml,segment],{type:'video/webm'})
+}
+
+// The Layers editor also accepts already encoded packet lists.
+export function webm(plan,video,audio){
+  const mux=webmMux(plan,audio),parts=[],sound=audio?.packets??[]
+  let start=0,from=0
+  for(let i=1;i<=video.length;i++){
+    if(i<video.length&&!video[i].key) continue
+    const until=video[i]?.time??Infinity
+    let stop=from
+    while(stop<sound.length&&sound[stop].time<until) stop++
+    parts.push(mux.cluster(video.slice(start,i),sound.slice(from,stop)))
+    start=i;from=stop
+  }
+  const index=mux.index()
+  return new Blob([mux.header(index.size),...parts,index],{type:'video/webm'})
 }

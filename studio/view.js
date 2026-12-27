@@ -1,6 +1,7 @@
 import {movie} from './project.js'
-import {mix} from './audio.js'
-import {webm} from '../web/webm.js'
+import {opus,schedule} from './audio.js'
+import {sink} from './output.js'
+import {webmMux} from '../web/webm.js'
 
 export function surface(files){
   const cache=new Map()
@@ -60,17 +61,18 @@ export async function render(branch,p,files,progress,signal,custom){
   canvas.width=custom?.width??1280
   canvas.height=custom?.height??720
   const ctx=canvas.getContext('2d'),packets=[],view=surface(files)
-  let failure,size=0
+  const out=custom?.out??sink('video/webm')
+  const total=Math.ceil(branch.length*48000/p.fps)
+  const prepare=custom?.schedule??((ctx,from,length)=>schedule(ctx,branch,p,from*p.fps,0,(from+length)*p.fps))
+  let failure,mux,audio
   const encoder=new VideoEncoder({output(chunk){
-    size+=chunk.byteLength
-    if(size>256*1024*1024){failure=Error('Export exceeds 256 MiB');return}
     const data=new Uint8Array(chunk.byteLength)
     chunk.copyTo(data)
     packets.push({time:Math.round(chunk.timestamp/1000),key:chunk.type==='key',data})
   },error:e=>failure=e})
   try{
     encoder.configure({codec:'vp8',width:canvas.width,height:canvas.height,framerate:p.fps,bitrate:5_000_000})
-    const audio=await mix(branch,p,signal,custom?.schedule)
+    if(branch.layers.some(c=>c.track[0]==='A'&&c.level)) audio=opus(total,prepare,signal)
     for(let t=0;t<branch.length;t++){
       signal.throwIfAborted()
       if(failure) throw failure
@@ -80,10 +82,27 @@ export async function render(branch,p,files,progress,signal,custom){
       encoder.encode(vf,{keyFrame:t%(2*p.fps)===0})
       vf.close()
       while(encoder.encodeQueueSize>6&&!failure) await new Promise(ok=>setTimeout(ok,5))
+      const last=t+1===branch.length
+      if(last||(t+1)%(2*p.fps)===0){
+        await encoder.flush()
+        if(failure) throw failure
+        const sound=await audio?.through(last?total:(t+1)*48000/p.fps,last)
+        if(!mux){
+          mux=webmMux({width:canvas.width,height:canvas.height,count:branch.length,view:p},sound)
+          await out.begin(mux.header())
+        }
+        signal.throwIfAborted()
+        const cluster=mux.cluster(packets.splice(0),sound?.packets)
+        await out.write(cluster)
+      }
       progress(t+1)
     }
-    await encoder.flush()
-    if(failure) throw failure
-    return webm({width:canvas.width,height:canvas.height,count:branch.length,view:p},packets,audio)
-  }finally{if(encoder.state!=='closed') encoder.close()}
+    const index=mux.index()
+    await out.write(index)
+    signal.throwIfAborted()
+    return await out.finish(mux.header(index.size))
+  }finally{
+    audio?.close()
+    if(encoder.state!=='closed') encoder.close()
+  }
 }

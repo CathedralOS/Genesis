@@ -26,14 +26,14 @@ export function waveform(canvas,file){
     }
   }).catch(error)
 }
-export async function schedule(ctx,b,p,at=0,offset=0){
-  const layers=b.layers.filter(c=>c.track[0]==='A'&&c.level>0&&c.at+c.length>at)
+export async function schedule(ctx,b,p,at=0,offset=0,end=Infinity){
+  const layers=b.layers.filter(c=>c.track[0]==='A'&&c.level>0&&c.at<end&&c.at+c.length>at)
   const sounds=await Promise.all(layers.map(c=>buffer(p.media.get(c.id).file)))
   const nodes=[],base=ctx.currentTime+offset
   layers.forEach((c,i)=>{
     const start=Math.max(at,c.at)
     const from=(c.first+start-c.at)/p.fps
-    const duration=Math.min(sounds[i].duration-from,(c.at+c.length-start)/p.fps)
+    const duration=Math.min(sounds[i].duration-from,(Math.min(end,c.at+c.length)-start)/p.fps)
     if(duration<=0) return
     const node=ctx.createBufferSource(),gain=ctx.createGain()
     node.buffer=sounds[i]
@@ -44,43 +44,65 @@ export async function schedule(ctx,b,p,at=0,offset=0){
   })
   return ()=>nodes.forEach(n=>n.stop())
 }
-export async function mix(b,p,signal,prepare=schedule){
-  if(!b.layers.some(c=>c.track[0]==='A'&&c.level)) return
+export async function mixWindow(start,count,prepare){
+  const ctx=new OfflineAudioContext(2,count,48000)
+  await prepare(ctx,start/48000,count/48000)
+  return ctx.startRendering()
+}
+
+// Keep a single Opus encoder alive across all windows so the codec delay
+// and final discard padding occur exactly once, even on fractional cuts.
+export function opus(total,prepare,signal){
   if(!globalThis.AudioEncoder) throw Error('This browser needs Opus encoding support.')
-  const total=Math.ceil(b.length*48000/p.fps)
-  if(total>32*1024*1024) throw Error('Mix exceeds the in-memory export limit')
-  const offline=new OfflineAudioContext(2,total+960,48000)
-  await prepare(offline,b,p)
-  const sound=await offline.startRendering()
   const packets=[]
-  let header,failure
+  let header,skip,failure,sent=0,received=0,consumed=0,wake
   const encoder=new AudioEncoder({
-    error:e=>failure=e,
+    error:e=>{failure=e;wake?.()},
     output(chunk,meta){
-      if(meta.decoderConfig?.description) header=new Uint8Array(meta.decoderConfig.description)
+      if(!header&&meta.decoderConfig?.description){
+        header=new Uint8Array(meta.decoderConfig.description)
+        skip=header[10]+256*header[11]
+      }
       const data=new Uint8Array(chunk.byteLength)
       chunk.copyTo(data)
-      packets.push({time:packets.length*20,data,sound:true,key:true})
+      packets.push({time:received++*20,data,sound:true,key:true})
+      wake?.()
     }
   })
-  try{
-    encoder.configure({codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:128000,opus:{frameDuration:20000}})
-    for(let start=0;start<sound.length;start+=48000){
-      signal.throwIfAborted()
-      const n=Math.min(48000,sound.length-start),data=new Float32Array(n*2)
-      for(let channel=0;channel<2;channel++) sound.copyFromChannel(data.subarray(channel*n,(channel+1)*n),channel,start)
-      const block=new AudioData({format:'f32-planar',sampleRate:48000,numberOfChannels:2,numberOfFrames:n,timestamp:start/48000*1e6,data})
-      encoder.encode(block)
-      block.close()
-      while(encoder.encodeQueueSize>4&&!failure) await new Promise(ok=>setTimeout(ok,10))
+  encoder.configure({codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:128000,opus:{frameDuration:20000}})
+  async function feed(count){
+    signal.throwIfAborted()
+    const sound=await mixWindow(sent,count,prepare)
+    signal.throwIfAborted()
+    const data=new Float32Array(count*2)
+    for(let ch=0;ch<2;ch++) sound.copyFromChannel(data.subarray(ch*count,(ch+1)*count),ch)
+    const block=new AudioData({format:'f32-planar',sampleRate:48000,numberOfChannels:2,numberOfFrames:count,timestamp:Math.round(sent/48000*1e6),data})
+    try{encoder.encode(block)}finally{block.close()}
+    sent+=count
+  }
+  return {
+    async through(end,last){
+      // Normal video clusters end on an integral second. Supply one extra
+      // Opus frame ahead of the boundary for codec lookahead.
+      const required=Math.floor(end/960),target=last?total+960:Math.min(total+960,end+960)
+      if(sent<target) await feed(target-sent)
+      if(last) await encoder.flush()
+      else while(received<required&&!failure){
+        signal.throwIfAborted()
+        await new Promise(resolve=>{
+          const done=()=>{signal.removeEventListener('abort',done);wake=null;resolve()}
+          wake=done;signal.addEventListener('abort',done,{once:true})
+        })
+      }
       if(failure) throw failure
-    }
-    await encoder.flush()
-  }finally{if(encoder.state!=='closed') encoder.close()}
-  if(!header||header.length<12) throw Error('Missing Opus header')
-  const skip=header[10]+256*header[11],count=Math.ceil((total+skip)/960)
-  if(packets.length<count) throw Error('Incomplete audio mix')
-  packets.length=count
-  packets.at(-1).discard=count*960-total-skip
-  return {packets,channels:2,header,skip}
+      if(!header||!Number.isFinite(skip)) throw Error('Missing Opus header')
+      const count=last?Math.ceil((total+skip)/960):required
+      if(received<count) throw Error('Incomplete audio mix')
+      const batch=packets.splice(0,count-consumed)
+      consumed=count
+      if(last) batch.at(-1).discard=count*960-total-skip
+      return {packets:batch,channels:2,header,skip}
+    },
+    close(){if(encoder.state!=='closed') encoder.close()}
+  }
 }

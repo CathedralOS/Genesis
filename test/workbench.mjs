@@ -233,3 +233,41 @@ test('an empty graph accepts context creation without entering an editor',async 
   assert.equal(node.x-map.x,30)
   assert.equal(node.y-map.y,60)
 })
+test('a 701 second WebM streams through a seekable file with sound at both ends',async t=>{
+  const {p,load,click,dir}=await setup(t)
+  const path=dir+'/long.genesis'
+  writeFileSync(path,`genesis 3 1 Long
+media line 5 line-1.wav
+audio line 4208 0 4208 100 10 10 Line
+timeline film 32 32 Film
+clip film A1 line 0 100 50 50 100 follow
+clip film A1 line 696 100 50 50 100 follow
+`)
+  // Use a real temporary browser file, with no interactive chooser in CI.
+  await p.evaluate(()=>{
+    window.showSaveFilePicker=async({suggestedName})=>{
+      const root=await navigator.storage.getDirectory()
+      return root.getFileHandle(suggestedName,{create:true})
+    }
+  })
+  await load([path,voice]);await p.waitForSelector('[data-node=film]')
+  await click('export')
+  await p.waitForSelector('#toast:text("Export saved")',{timeout:120000})
+  const [download]=await Promise.all([p.waitForEvent('download'),p.evaluate(async()=>{
+    const root=await navigator.storage.getDirectory()
+    const file=await (await root.getFileHandle('Film.webm')).getFile()
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(file);a.download=file.name;a.click()
+  })])
+  const out=dir+'/Film.webm'
+  await download.saveAs(out)
+  const result=execFileSync('ffprobe',['-v','error','-count_packets','-show_entries','stream=nb_read_packets:format=duration',out],{encoding:'utf8'})
+  assert.match(result,/duration=701\.000/)
+  assert.match(result,/nb_read_packets=701\s/)
+  assert.match(result,/nb_read_packets=35051/)
+  for(const second of [1,2,450,697,698]){
+    const pcm=execFileSync('ffmpeg',['-v','error','-ss',String(second),'-i',out,'-vn','-t','1','-f','s16le','-'])
+    assert.ok(pcm.length>180000)
+    assert.equal(pcm.some(x=>x>70),second!==450)
+  }
+})

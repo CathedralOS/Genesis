@@ -2,7 +2,8 @@ import {$,btn as B,dialog,error,notify,modal,input,select,download,clamp} from '
 import {project,write,timeline,effect,effects,placement,appendClip,visual,audible,downstream,rewire,inputs} from './model.js'
 import {parse,ingest,openProject,resetFiles,archive,idFor,pull,accept,commit} from './io.js'
 import {welcome,header,rail,tabs,editor,graph,inspector,description,duration} from './panels.js'
-import {renderer,movie,wav,audioMix} from './render.js'
+import {output} from '../studio/output.js'
+import {renderer,movie,wave} from './render.js'
 import {graphMenu,placeAdded,compatible} from './context.js'
 import {player} from './player.js'
 import {gestures,fit,transform} from './gestures.js'
@@ -206,22 +207,38 @@ async function exportFile(){
   if(n.type==='image'){
     const img=await s.draw(n.id)
     download(name+'.png',await new Promise(ok=>img.toBlob(ok)))
-  }else if(n.type==='audio'){
-    download(name+'.wav',wav(await audioMix(p,n)))
-  }else{
+    return
+  }
+  const audio=n.type==='audio',seconds=duration(p,n)
+  if(!audio){
     const check=new Set([n.id])
     for(const id of check){
       const node=p.nodes.get(id)
       if(node.clips?.some(c=>c.conflict)) throw Error('Resolve short clips in '+node.label+' before export')
       for(const ref of inputs(node)) check.add(ref)
     }
-    const controller=new AbortController()
-    modal('Rendering WebM','<progress max="'+n.frames+'" value="0"></progress>')
-    const progress=$('progress')
-    dialog.addEventListener('close',()=>controller.abort(),{once:true})
-    const blob=await movie(p,n,s.draw,t=>progress.value=t,controller.signal)
-    controller.signal.throwIfAborted()
-    download(name+'.webm',blob);dialog.close()
+  }
+  const ext=audio?'wav':'webm',filename=name+'.'+ext
+  const total=audio?Math.max(1,Math.round(seconds*48000)):n.frames
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  s.busy=true
+  let out
+  try{
+    out=await output(filename,audio?'audio/wav':'video/webm',audio?total*4:seconds*641000)
+    modal('Rendering '+ext.toUpperCase(),'<progress max="'+total+'" value="0"></progress>')
+    const bar=$('progress'),progress=value=>bar.value=value
+    dialog.addEventListener('close',cancel)
+    const blob=await (audio?wave(p,n,total,out,progress,controller.signal):movie(p,n,s.draw,out,progress,controller.signal))
+    if(blob) download(filename,blob)
+    else notify('Export saved')
+    dialog.close()
+  }catch(e){
+    await out?.abort()
+    throw e
+  }finally{
+    dialog.removeEventListener('close',cancel)
+    s.busy=false
   }
 }
 let fileContext
