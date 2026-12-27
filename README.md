@@ -91,9 +91,23 @@ npm run test:workbench
 npm run test:studio
 ```
 
-The build uses Omega on PATH or in `OMEGA`, with the matching `OMEGA_LIBRARY_ROOT`. Use a build with [Omega #29387](https://github.com/CathedralOS/Omega/pull/29387) for the WASI and Git dependency fixes. If the compiled modules are present under `build/clock` and `build/animation`, use `npm run bundle` to rebuild just the browser editors. The browser tests use Chromium, FFmpeg, FFprobe and unzip. Set `CHROMIUM` for a different executable path.
+The build uses Omega on PATH or in `OMEGA`, with the matching `OMEGA_LIBRARY_ROOT`. Use a compiler including [Omega #29468](https://github.com/CathedralOS/Omega/pull/29468) for dynamic page buffers on WASI. If the compiled modules are present under `build/clock`, `build/engine` and `build/animation`, use `npm run bundle` to rebuild just the browser editors. The browser tests use Chromium, FFmpeg, FFprobe and unzip. Set `CHROMIUM` for a different executable path.
 
-The V3 model and editors use JavaScript, Canvas and Web Audio. The [Omega Wire codec](tools/wire-text/placement.omg) and [Omega clock](tools/wire-text/main.omg) validate and resolve placement rules in WebAssembly. The outer text manifest has a [custom parser](workbench/model.js).
+## Running the Omega engine
+
+The [engine](engine/README.md) resolves the graph, checks typed connections, plans pictures and sound, computes clip and trim edits and processes RGBA pixels on the CPU. The editor embeds its wasm32 WASI build and the [Omega Wire placement codec](tools/wire-text/placement.omg). The same engine builds as a native executable.
+
+After building the editor, run these commands to inspect the generated example without opening a browser.
+
+```sh
+npm run build:engine-native
+GENESIS_ENGINE=native node studio/cli.js frame samples/observatory.genesis film 6
+npm run test:engine-native
+```
+
+The frame command prints active picture inputs with their source frames and the audio ranges that intersect that frame. The CLI defaults to the embedded engine's WASI target. The native option runs the graph and media engine as a subprocess. Both paths use the WASI placement codec.
+
+JavaScript hosts the DOM, undo history, the [outer text format](workbench/model.js), revision tracking, media handles and file I/O. Canvas supplies glyphs, paths, image scaling and display. The browser provides decoding, playback, audio mixing and video encoding. There is no native window or GPU backend. CPU filters and full frame transfers can make large previews slow.
 
 ## Current limits
 

@@ -1,3 +1,4 @@
+import {moveClip} from './core.js'
 import {$,clamp,error} from '../studio/ui.js'
 import {rewire,appendClip} from './model.js'
 import {duration,wires,curve} from './panels.js'
@@ -135,25 +136,24 @@ export function gestures(s,{refresh,focus,change,load,transport,insert,run}){
         return
       }
       const index=+el.dataset.clip,c=n.clips[index],end=target.dataset.end
-      let delta=0
+      let moved=null
       capture(ev=>{
         const d=Math.round((ev.clientX-x)*s.p.fps/s.px)
-        delta=end==='left'?clamp(d,-Math.min(c.at,c.first),c.length-1):end==='right'?Math.max(d,1-c.length):Math.max(d,-c.at)
-        el.style.left=(49+(c.at+(end==='right'?0:delta))*s.px/s.p.fps)+'px'
-        el.style.width=Math.max(3,(c.length+(end==='left'?-delta:end==='right'?delta:0))*s.px/s.p.fps)+'px'
+        moved=moveClip(c,end,d)
+        el.style.left=(49+moved.at*s.px/s.p.fps)+'px'
+        el.style.width=Math.max(3,moved.length*s.px/s.p.fps)+'px'
       },ev=>{
         s.clip=index
         const dest=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.lane')?.dataset.lane??c.lane
-        if(!delta&&dest===c.lane){
+        if((!moved||moved.at===c.at&&moved.length===c.length)&&dest===c.lane){
           if(last?.clip===index&&performance.now()-last.at<420) focus(c.ref)
           last={clip:index,at:performance.now()}
           refresh();return
         }
         change((p,n)=>{
           const m=n.clips[index]
-          if(end!=='right') m.at+=delta
+          if(moved) Object.assign(m,moved)
           if(!end) m.lane=dest
-          else m.rule='hold trim '+(m.first+(end==='left'?delta:0))+'..'+(m.first+m.length+(end==='right'?delta:0))
         })
       })
     }

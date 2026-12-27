@@ -1,0 +1,103 @@
+// Straight-alpha sRGB bytes. A grade combines brightness, contrast and
+// saturation with a single final clamp. Luminance uses Rec.709 weights.
+use words.omg as word;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+
+machine channel(value: u64, luma: u64, brightness: u64, contrast: u64, saturation: u64) -> u8
+requires value <= 255u64 && luma <= 255u64 && brightness <= 200u64 && contrast <= 200u64 && saturation <= 200u64 {
+    let positive: u64 = (value*saturation + luma*100u64)*brightness*contrast + 128000000u64 + 500000u64;
+    let negative: u64 = luma*saturation*brightness*contrast + 1280000u64*contrast;
+    transition {
+        positive <= negative -> 0u8,
+        positive >= negative + 255000000u64 -> 255u8,
+        _ -> |cv|::narrow_u64_to_u8_wrapping((positive-negative)/1000000u64)
+    }
+}
+
+machine grade(data: @mutable [u8], at: u64, brightness: u64, contrast: u64, saturation: u64)
+requires brightness <= 200u64 && contrast <= 200u64 && saturation <= 200u64
+terminates? {
+    transition at <= 536870912u64 && at+3u64 < data.length {
+        false -> {},
+        true -> grade_pixel(data,at,brightness,contrast,saturation)
+    }
+}
+
+machine grade_pixel(data: @mutable [u8], at: u64, brightness: u64, contrast: u64, saturation: u64)
+requires brightness <= 200u64 && contrast <= 200u64 && saturation <= 200u64 && at <= 536870912u64 && at+3u64 < data.length
+terminates? {
+    let red: u64 = data[at] as u64;
+    let green: u64 = data[at+1u64] as u64;
+    let blue: u64 = data[at+2u64] as u64;
+    let luma: u64 = (red*2126u64+green*7152u64+blue*722u64+5000u64)/10000u64;
+    match luma <= 255u64 {
+        true -> {
+            data[at] = channel(red,luma,brightness,contrast,saturation);
+            data[at+1u64] = channel(green,luma,brightness,contrast,saturation);
+            data[at+2u64] = channel(blue,luma,brightness,contrast,saturation);
+        },
+        false -> {}
+    };
+    transition { _ -> grade(data,at+4u64,brightness,contrast,saturation) }
+}
+
+machine over(bottom: u8, top: u8, back: u64, front: u64) -> u8
+requires back <= 6502500u64 && front <= 6502500u64 {
+    let alpha: u64 = back+front;
+    transition alpha == 0u64 {
+        true -> 0u8,
+        false -> |cv|::narrow_u64_to_u8_wrapping(((bottom as u64)*back + (top as u64)*front + alpha/2u64)/alpha)
+    }
+}
+
+machine blend(data: @mutable [u8], dst: u64, src: u64, opacity: u64)
+requires opacity <= 100u64
+terminates? {
+    transition src <= 536870912u64 && src+3u64 < data.length && dst < src {
+        false -> {},
+        true -> blend_pixel(data,dst,src,opacity)
+    }
+}
+
+machine blend_pixel(data: @mutable [u8], dst: u64, src: u64, opacity: u64)
+requires opacity <= 100u64 && src <= 536870912u64 && src+3u64 < data.length && dst < src
+terminates? {
+    let amount: u64 = (data[src+3u64] as u64)*opacity;
+    let front: u64 = amount*255u64;
+    let back: u64 = (data[dst+3u64] as u64)*(25500u64-amount);
+    match {
+        amount == 25500u64 -> {
+            data[dst] = data[src];
+            data[dst+1u64] = data[src+1u64];
+            data[dst+2u64] = data[src+2u64];
+            data[dst+3u64] = 255u8;
+        },
+        amount > 0u64 && back <= 6502500u64 -> {
+            data[dst] = over(data[dst],data[src],back,front);
+            data[dst+1u64] = over(data[dst+1u64],data[src+1u64],back,front);
+            data[dst+2u64] = over(data[dst+2u64],data[src+2u64],back,front);
+            data[dst+3u64] = |cv|::narrow_u64_to_u8_wrapping((back+front+12750u64)/25500u64);
+        },
+        _ -> {}
+    };
+    transition { _ -> blend(data,dst+4u64,src+4u64,opacity) }
+}
+
+public machine apply(data: @mutable [u8]) terminates? {
+    let op: u64 = |word|::get(@data[..], 0u64);
+    let brightness: u64 = |word|::get(@data[..], 4u64);
+    let contrast: u64 = |word|::get(@data[..], 8u64);
+    let saturation: u64 = |word|::get(@data[..], 12u64);
+    let opacity: u64 = brightness;
+    match {
+        op == 3u64 && data.length >= 16u64 && brightness <= 200u64 && contrast <= 200u64 && saturation <= 200u64 && data.length % 4u64 == 0u64 -> {
+            grade(data,16u64,brightness,contrast,saturation);
+            |word|::put(data, 0u64,0u64);
+        },
+        op == 4u64 && opacity <= 100u64 && data.length >= 16u64 && data.length % 8u64 == 0u64 -> {
+            blend(data,16u64,8u64+data.length/2u64,opacity);
+            |word|::put(data, 0u64,0u64);
+        },
+        _ -> |word|::put(data, 0u64,11u64)
+    };
+}

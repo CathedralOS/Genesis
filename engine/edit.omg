@@ -1,0 +1,78 @@
+// Half-open intervals. Split and slip never change the source file.
+// The same clip edit command is used for the drag preview and the commit.
+use words.omg as word;
+
+machine interval(data: @mutable [u8], at: u64, first: u64, length: u64)
+requires at <= 8589934590u64 && first <= 8589934590u64 && length <= 8589934590u64 {
+    let code: u64 = match length > 0u64 && at+length <= 4294967295u64 && first+length <= 4294967295u64 {
+        true -> 0u64,
+        false -> 6u64
+    };
+    |word|::put(data, 0u64,code);
+    |word|::put(data, 4u64,at);
+    |word|::put(data, 8u64,first);
+    |word|::put(data, 12u64,length);
+}
+
+machine split(data: @mutable [u8], at: u64, first: u64, length: u64, point: u64)
+requires at <= 4294967295u64 && first <= 4294967295u64 && length <= 4294967295u64 && point <= 4294967295u64 {
+    match point > at && point < at+length && first+length <= 4294967295u64 {
+        true -> {
+            let left: u64 = point-at;
+            interval(data,at,first,left);
+            |word|::put(data, 16u64,first+left);
+            |word|::put(data, 20u64,at+length-point);
+        },
+        false -> |word|::put(data, 0u64,12u64)
+    };
+}
+
+machine trim(data: @mutable [u8], start: u64, stop: u64, begin: u64, end: u64)
+requires start <= 4294967295u64 && begin <= 4294967295u64 && end <= 4294967295u64 {
+    let last: u64 = match start+end < stop { true -> start+end, false -> stop };
+    match start+begin < last {
+        true -> {
+            |word|::put(data, 4u64,start+begin);
+            |word|::put(data, 8u64,last);
+            |word|::put(data, 0u64,0u64);
+        },
+        false -> |word|::put(data, 0u64,13u64)
+    };
+}
+
+machine drag(data: @mutable [u8], op: u64, at: u64, first: u64, length: u64, distance: u64, left: bool8)
+requires at <= 4294967295u64 && first <= 4294967295u64 && length > 0u64 && length <= 4294967295u64 && distance <= 4294967295u64 {
+    let room: u64 = match {
+        op == 11u64 && left -> length-1u64,
+        op == 10u64 && !left -> length-1u64,
+        op == 10u64 && first < at -> first,
+        left -> at,
+        _ -> distance
+    };
+    let step: u64 = match distance < room { true -> distance, false -> room };
+    transition {
+        op == 9u64 && left && step <= at -> interval(data,at-step,first,length),
+        op == 9u64 && !left -> interval(data,at+step,first,length),
+        op == 10u64 && left && step <= at && step <= first -> interval(data,at-step,first-step,length+step),
+        op == 10u64 && !left && step < length -> interval(data,at+step,first+step,length-step),
+        op == 11u64 && left && step < length -> interval(data,at,first,length-step),
+        op == 11u64 && !left -> interval(data,at,first,length+step),
+        _ -> |word|::put(data, 0u64,6u64)
+    }
+}
+
+public machine apply(data: @mutable [u8]) {
+    let op: u64 = |word|::get(@data[..], 0u64);
+    let at: u64 = |word|::get(@data[..], 4u64);
+    let first: u64 = |word|::get(@data[..], 8u64);
+    let length: u64 = |word|::get(@data[..], 12u64);
+    let position: u64 = |word|::get(@data[..], 16u64);
+    let negative: bool8 = |word|::get(@data[..], 20u64) != 0u64;
+    transition {
+        data.length != 24u64 -> |word|::put(data, 0u64,11u64),
+        op == 7u64 -> split(data,at,first,length,position),
+        op == 8u64 -> trim(data,at,first,length,position),
+        length > 0u64 -> drag(data,op,at,first,length,position,negative),
+        _ -> |word|::put(data, 0u64,6u64)
+    }
+}

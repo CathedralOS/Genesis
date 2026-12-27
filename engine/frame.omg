@@ -1,0 +1,90 @@
+// Expand only active pictures into a queue of specific (node, frame) requests.
+// An asset may appear more than once at different times in the same frame.
+// Children of each request form a contiguous ordered run. Evaluate in reverse.
+use words.omg as word;
+
+machine append(data: @mutable [u8], tail: u64, node: u64, time: u64, edge: u64) -> u64
+requires tail <= 4294967295u64 && node <= 4294967295u64 {
+    let length: u64 = |word|::get(@data[..], node+12u64);
+    let frame: u64 = match {
+        length == 0u64 -> 0u64,
+        time >= length -> length - 1u64,
+        _ -> time
+    };
+    |word|::put(data, tail, node);
+    |word|::put(data, tail+4u64, frame);
+    |word|::put(data, tail+8u64, edge);
+    tail+20u64
+}
+
+machine scan(data: @mutable [u8], time: u64, op: u64, lane: u64, base: u64, edge: u64, stop: u64, tail: u64) -> u64
+requires time <= 4294967295u64 && lane <= 9u64 && base <= 4294967295u64 && stop <= 4294967295u64
+terminates? {
+    transition {
+        tail > data.length || tail > 4294967295u64 -> tail,
+        edge >= stop && op == 5u64 && lane < 9u64 -> scan(data, time, op, lane+1u64, base, base, stop, tail),
+        edge >= stop || edge >= data.length -> tail,
+        _ -> sample(data,time,op,lane,base,edge,stop,tail)
+    }
+}
+
+machine sample(data: @mutable [u8], time: u64, op: u64, lane: u64, base: u64, edge: u64, stop: u64, tail: u64) -> u64
+requires time <= 4294967295u64 && lane <= 9u64 && base <= 4294967295u64 && edge < stop && stop <= 4294967295u64 && tail <= 4294967295u64
+terminates? {
+    let source: u64 = |word|::get(@data[..], edge);
+    let at: u64 = |word|::get(@data[..], edge+8u64);
+    let length: u64 = |word|::get(@data[..], edge+20u64);
+    let active: bool8 = match op == 5u64 {
+        true -> |word|::get(@data[..], edge+4u64) == lane && |word|::get(@data[..], edge+24u64) > 0u64 && at <= time && time < at + length,
+        false -> |word|::get(@data[..], source+16u64) == 1u64 || time < |word|::get(@data[..], source+12u64)
+    };
+    let next: u64 = match active && at <= time {
+        true -> {
+            let local: u64 = |word|::get(@data[..], edge+16u64) + (time-at);
+            append(data, tail, source, local, edge)
+        },
+        false -> tail
+    };
+    transition { _ -> scan(data,time,op,lane,base,edge+48u64,stop,next) }
+}
+
+machine expand(data: @mutable [u8], cursor: u64, tail: u64)
+requires cursor <= 4294967295u64
+terminates? {
+    let node: u64 = |word|::get(@data[..], cursor);
+    let op: u64 = |word|::get(@data[..], node);
+    let time: u64 = |word|::get(@data[..], cursor+4u64);
+    let base: u64 = |word|::get(@data[..], node+20u64);
+    let stop: u64 = |word|::get(@data[..], node+24u64);
+    transition {
+        tail > data.length || cursor >= 4294967200u64 -> |word|::put(data, 0u64, 10u64),
+        cursor >= tail -> done(data,tail),
+        node < 32u64 || node+80u64 > data.length || stop > data.length -> |word|::put(data, 0u64, 9u64),
+        _ -> children(data,cursor,tail,time,op,base,stop)
+    }
+}
+
+machine done(data: @mutable [u8], tail: u64) {
+    |word|::put(data,20u64,tail);
+    |word|::put(data,0u64,0u64);
+}
+
+machine children(data: @mutable [u8], cursor: u64, tail: u64, time: u64, op: u64, base: u64, stop: u64)
+requires cursor < 4294967200u64 && time <= 4294967295u64 && base <= 4294967295u64 && stop <= 4294967295u64
+terminates? {
+    let next: u64 = match op >= 5u64 && op <= 8u64 {
+        true -> scan(data,time,op,1u64,base,base,stop,tail),
+        false -> tail
+    };
+    |word|::put(data,cursor+12u64,tail);
+    |word|::put(data,cursor+16u64,next);
+    transition { _ -> expand(data,cursor+20u64,next) }
+}
+
+public machine plan(data: @mutable [u8]) terminates? {
+    let start: u64 = |word|::get(@data[..], 20u64);
+    let root: u64 = |word|::get(@data[..], 12u64);
+    let time: u64 = |word|::get(@data[..], 16u64);
+    let tail: u64 = append(data, start, root, time, 0u64);
+    expand(data, start, tail);
+}

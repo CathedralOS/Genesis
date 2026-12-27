@@ -1,0 +1,130 @@
+// The time base is 48000*fps ticks per second. Both whole frames and
+// individual 48 kHz samples are representable, even at non-divisor rates.
+use words.omg as word;
+
+machine time_at(data: @[u8], at: u64) -> u64
+requires at <= 4294967295u64
+ensures result <= 1125899906842623u64 {
+    let low: u64 = |word|::get(data,at);
+    let high: u64 = |word|::get(data,at+4u64);
+    transition high <= 262143u64 {
+        true -> low + high*4294967296u64,
+        false -> 0u64
+    }
+}
+
+machine store(data: @mutable [u8], at: u64, ticks: u64)
+requires at <= 4294967295u64 {
+    |word|::put(data, at,ticks);
+    |word|::put(data, at+4u64,ticks >> 32u64);
+}
+
+machine enqueue(data: @mutable [u8], tail: u64, source: u64, dest: u64, first: u64, length: u64, gain: u64) -> u64
+requires tail <= 536870912u64 {
+    |word|::put(data, tail,source);
+    |word|::put(data, tail+4u64,gain);
+    store(data,tail+8u64,dest);
+    store(data,tail+16u64,first);
+    store(data,tail+24u64,length);
+    tail+32u64
+}
+
+machine schedule(data: @mutable [u8], edge: u64, row: u64, tail: u64) -> u64
+requires edge <= 4294967295u64 && row <= 536870912u64 && tail <= 536870912u64 {
+    let parent: u64 = |word|::get(@data[..], row);
+    let op: u64 = |word|::get(@data[..], parent);
+    let source: u64 = |word|::get(@data[..], edge);
+    let kind: u64 = |word|::get(@data[..], source+16u64);
+    let dest: u64 = time_at(@data[..],row+8u64);
+    let first: u64 = time_at(@data[..],row+16u64);
+    let duration: u64 = time_at(@data[..],row+24u64);
+    let last: u64 = first+duration;
+    let gain: u64 = |word|::get(@data[..], row+4u64);
+    let secondary: bool8 = edge != |word|::get(@data[..], parent+20u64);
+    let level: u64 = match {
+        op == 5u64 -> |word|::get(@data[..], edge+24u64),
+        op == 9u64 -> |word|::get(@data[..], parent+56u64),
+        op == 10u64 && secondary -> |word|::get(@data[..], parent+68u64),
+        _ -> 100u64
+    };
+    let amount: u64 = match level <= 300u64 { true -> (gain*level+50u64)/100u64, false -> 0u64 };
+    let start: u64 = |word|::get(@data[..], edge+8u64)*48000u64;
+    let end: u64 = match op == 5u64 { true -> start + |word|::get(@data[..], edge+20u64)*48000u64, false -> last };
+    let begin: u64 = match first > start { true -> first, false -> start };
+    let stop: u64 = match last < end { true -> last, false -> end };
+    let offset: u64 = |word|::get(@data[..], edge+16u64)*48000u64;
+    transition {
+        kind != 2u64 && kind != 4u64 -> tail,
+        secondary && op != 5u64 && op != 10u64 -> tail,
+        begin >= stop || amount == 0u64 || begin < first || begin < start -> tail,
+        amount > 4294967295u64 -> 536870913u64,
+        _ -> enqueue(data,tail,source,dest+(begin-first),offset+(begin-start),stop-begin,amount)
+    }
+}
+
+machine edges(data: @mutable [u8], row: u64, edge: u64, stop: u64, tail: u64) -> u64
+requires row <= 536870912u64 && stop <= 4294967295u64
+terminates? {
+    let next: u64 = match edge < stop && edge < data.length && tail <= data.length && tail <= 536870912u64 {
+        true -> schedule(data,edge,row,tail),
+        false -> tail
+    };
+    transition edge < stop && edge < data.length && next <= data.length {
+        true -> edges(data,row,edge+48u64,stop,next),
+        false -> next
+    }
+}
+
+machine visit(data: @mutable [u8], row: u64, tail: u64) -> u64
+requires row <= 536870912u64
+terminates? {
+    let node: u64 = |word|::get(@data[..], row);
+    let op: u64 = |word|::get(@data[..], node);
+    let kind: u64 = |word|::get(@data[..], node+16u64);
+    let frames: u64 = |word|::get(@data[..], node+12u64);
+    let fps: u64 = |word|::get(@data[..], 8u64);
+    let start: u64 = |word|::get(@data[..], node+48u64);
+    let stop: u64 = |word|::get(@data[..], node+52u64);
+    let total: u64 = match op == 2u64 && stop >= start && fps <= 120u64 {
+        true -> (stop-start)*fps*48u64,
+        false -> frames*48000u64
+    };
+    let first: u64 = time_at(@data[..],row+16u64);
+    let length: u64 = time_at(@data[..],row+24u64);
+    let available: u64 = match {
+        first >= total -> 0u64,
+        total-first < length -> total-first,
+        _ -> length
+    };
+    store(data,row+24u64,available);
+    let base: u64 = |word|::get(@data[..], node+20u64);
+    let end: u64 = |word|::get(@data[..], node+24u64);
+    transition {
+        available == 0u64 || (kind != 2u64 && kind != 4u64) -> tail,
+        op >= 5u64 -> edges(data,row,base,end,tail),
+        _ -> tail
+    }
+}
+
+machine walk(data: @mutable [u8], row: u64, tail: u64)
+requires row <= 536870944u64
+terminates? {
+    let next: u64 = match row < tail && row <= 536870912u64 && tail <= data.length {
+        true -> visit(data,row,tail),
+        false -> tail
+    };
+    |word|::put(data, 20u64,next);
+    transition {
+        next > data.length -> |word|::put(data, 0u64,10u64),
+        row >= next || row > 536870912u64 -> |word|::put(data, 0u64,0u64),
+        _ -> walk(data,row+32u64,next)
+    }
+}
+
+public machine plan(data: @mutable [u8]) terminates? {
+    let start: u64 = |word|::get(@data[..], 20u64);
+    transition start <= 536870912u64 {
+        true -> walk(data,start,start+32u64),
+        false -> |word|::put(data, 0u64,11u64)
+    }
+}

@@ -1,3 +1,4 @@
+import {splitClip,trimAudio} from './core.js'
 import {$,btn as B,dialog,error,notify,modal,input,select,download,clamp} from '../studio/ui.js'
 import {project,write,timeline,effect,effects,placement,appendClip,visual,audible,downstream,rewire,inputs} from './model.js'
 import {parse,ingest,openProject,resetFiles,archive,idFor,pull,accept,commit} from './io.js'
@@ -384,10 +385,7 @@ async function action(command,context={}){
     case 'rewind':transport.seek(s.selection?.[0]??0);break
     case 'all':s.selection=[0,duration(s.p,n)];transport.seek(0);break
     case 'trim':
-      if(s.selection) change((p,n)=>{
-        const [a,b]=s.selection
-        n.end=Math.min(n.end,n.start+Math.round(b*1000));n.start+=Math.round(a*1000)
-      },()=>{s.t=0;s.selection=null})
+      if(s.selection) change((p,n)=>trimAudio(n,s.selection),()=>{s.t=0;s.selection=null})
       break
     case 'untrim':change((p,n)=>{n.start=0;n.end=n.ms},()=>{s.t=0;s.selection=null});break
     case 'fitTime':
@@ -403,10 +401,8 @@ async function action(command,context={}){
       });break
     case 'split':
       change((p,n)=>{
-        const c=n.clips[s.clip],at=Math.round(s.t*p.fps)
-        if(!c||at<=c.at||at>=c.at+c.length) throw Error('Move the playhead inside the selected clip')
-        const rule='hold trim ',middle=c.first+at-c.at
-        n.clips.splice(s.clip,1,{...c,rule:rule+c.first+'..'+middle},{...c,at,rule:rule+middle+'..'+(c.first+c.length)})
+        const point=Math.round(s.t*p.fps)
+        n.clips.splice(s.clip,1,...splitClip(n.clips[s.clip],point))
       },()=>s.clip++);break
   }
 }

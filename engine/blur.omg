@@ -1,0 +1,90 @@
+// Two box passes, accumulating premultiplied color so transparent pixels
+// cannot leak their RGB into the edge. A sliding window costs O(w*h).
+use words.omg as word;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+
+machine sample(data: @[u8], pos: u64, component: u64) -> u64
+requires component <= 3u64
+ensures result <= 65025u64 {
+    let value: u64 = match pos < 536870912u64 && pos+3u64 < data.length {
+        false -> 0u64,
+        true -> {
+            let alpha: u64 = data[pos+3u64] as u64;
+            match component == 3u64 {
+                true -> alpha,
+                false -> alpha*(data[pos+component] as u64)
+            }
+        }
+    };
+    value
+}
+
+machine shift(data: @[u8], total: u64, add: u64, remove: u64, component: u64) -> u64
+requires total <= 16777216u64 && component <= 3u64
+ensures result <= 16777216u64 {
+    let sum: u64 = total + sample(data,add,component);
+    let old: u64 = sample(data,remove,component);
+    transition sum >= old && sum <= 16777216u64 {
+        true -> sum-old,
+        false -> 0u64
+    }
+}
+
+machine color(total: u64, alpha: u64) -> u8
+requires total <= 16777216u64 && alpha <= 16777216u64 {
+    transition alpha == 0u64 {
+        true -> 0u8,
+        false -> |cv|::narrow_u64_to_u8_wrapping((total+alpha/2u64)/alpha)
+    }
+}
+
+machine line(data: @mutable [u8], src: u64, dst: u64, stride: u64, length: u64, radius: u64, i: u64, red: u64, green: u64, blue: u64, alpha: u64)
+requires src <= 536870912u64 && dst <= 536870912u64 && stride <= 32768u64 && length <= 8192u64 && radius <= 60u64 && i <= 8300u64 && red <= 16777216u64 && green <= 16777216u64 && blue <= 16777216u64 && alpha <= 16777216u64
+terminates? {
+    let width: u64 = 2u64*radius+1u64;
+    let add: u64 = match i < length { true -> src+i*stride, false -> 536870912u64 };
+    let remove: u64 = match i >= width { true -> src+(i-width)*stride, false -> 536870912u64 };
+    let r: u64 = shift(@data[..],red,add,remove,0u64);
+    let g: u64 = shift(@data[..],green,add,remove,1u64);
+    let b: u64 = shift(@data[..],blue,add,remove,2u64);
+    let a: u64 = shift(@data[..],alpha,add,remove,3u64);
+    let to: u64 = match i >= radius { true -> dst+(i-radius)*stride, false -> 0u64 };
+    match to > 0u64 && to+3u64 < data.length && width > 0u64 {
+        true -> {
+            data[to]=color(r,a);
+            data[to+1u64]=color(g,a);
+            data[to+2u64]=color(b,a);
+            data[to+3u64]=|cv|::narrow_u64_to_u8_wrapping((a+radius)/width);
+        },
+        false -> {}
+    };
+    transition i+1u64 < length+radius {
+        true -> line(data,src,dst,stride,length,radius,i+1u64,r,g,b,a),
+        false -> {}
+    }
+}
+
+machine pass(data: @mutable [u8], src: u64, dst: u64, stride: u64, step: u64, width: u64, count: u64, radius: u64)
+requires src <= 536870912u64 && dst <= 536870912u64 && stride <= 32768u64 && step <= 32768u64 && width <= 8192u64 && radius <= 60u64
+terminates? {
+    line(data,src,dst,stride,width,radius,0u64,0u64,0u64,0u64,0u64);
+    transition count > 1u64 && src+step <= 536870912u64 && dst+step <= 536870912u64 {
+        true -> pass(data,src+step,dst+step,stride,step,width,count-1u64,radius),
+        false -> {}
+    }
+}
+
+public machine apply(data: @mutable [u8]) terminates? {
+    let w: u64 = |word|::get(@data[..], 4u64);
+    let h: u64 = |word|::get(@data[..], 8u64);
+    let radius: u64 = |word|::get(@data[..], 12u64);
+    match w > 0u64 && w <= 8192u64 && h > 0u64 && h <= 8192u64 && radius <= 60u64 && data.length == 16u64+8u64*w*h {
+        true -> {
+            let temp: u64 = 16u64+4u64*w*h;
+            pass(data,16u64,temp,4u64,4u64*w,w,h,radius);
+            pass(data,temp,16u64,4u64*w,4u64,h,w,radius);
+            |word|::put(data, 0u64,0u64);
+        },
+        false -> |word|::put(data, 0u64,11u64)
+    };
+}

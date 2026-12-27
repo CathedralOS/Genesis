@@ -1,0 +1,22 @@
+use main.omg as engine;
+use {omega}/build/dependency.omg;
+use {omega}/language/core/authority/process_authority.omg as io;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+
+machine build(builder: @mutable BuildPlan) {
+    builder.product = BuildProduct::Application { name: "genesis" };
+    let system: DependencyDescription = |dependency|::from_source(Source::Bundled { name: "system" });
+    let services: [BoundaryServiceReference; 3] = [
+        Build::service::<|io|::StandardInput>(builder),
+        Build::service::<|io|::StandardOutput>(builder),
+        Build::service::<|vm|::OsPageMemory>(builder)
+    ];
+    _ = |dependency|::add(builder, system, @services[..]);
+    Build::bind(builder, wasm32_wasi::ProgramEntry, |engine|::main);
+    Build::bind(builder, linux_arm64::ProgramEntry, |engine|::main);
+    Build::bind(builder, windows_arm64::ProgramEntry, |engine|::main);
+    Build::bind(builder, macos_x86_64::ProgramEntry, |engine|::main);
+    Build::bind(builder, linux_x86_64::ProgramEntry, |engine|::main);
+    Build::bind(builder, macos_arm64::ProgramEntry, |engine|::main);
+    Build::bind(builder, windows_x86_64::ProgramEntry, |engine|::main);
+}

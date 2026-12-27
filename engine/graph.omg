@@ -1,0 +1,138 @@
+// Flat records are addressed in bytes. See engine/README.md for the layout.
+// The graph owns its DFS cursor and parent link. Resolution does not consume
+// call stack proportional to the number of nodes or placements.
+use words.omg as word;
+
+machine fail(data: @mutable [u8], code: u64, node: u64) {
+    |word|::put(data, 0u64, code);
+    |word|::put(data, 12u64, node);
+}
+
+machine absorb(data: @mutable [u8], node: u64, edge: u64, source: u64) -> u64
+requires node <= 4294967295u64 && edge <= 4294967295u64 && source <= 4294967295u64 {
+    let op: u64 = |word|::get(@data[..], node);
+    let frames: u64 = |word|::get(@data[..], source+12u64);
+    let kind: u64 = |word|::get(@data[..], source+16u64);
+    let depth: u64 = |word|::get(@data[..], source+28u64) + 1u64;
+    let longest: u64 = |word|::get(@data[..], node+12u64);
+    let audible: bool8 = kind == 2u64 || kind == 4u64;
+    match depth > |word|::get(@data[..], node+28u64) {
+        true -> |word|::put(data, node+28u64, depth),
+        false -> {}
+    };
+    let status: u64 = match {
+        depth >= 128u64 -> 3u64,
+        op == 0u64 && kind != 1u64 -> 4u64,
+        op == 5u64 -> {
+            let lane: u64 = |word|::get(@data[..], edge+4u64);
+            let at: u64 = |word|::get(@data[..], edge+8u64);
+            let rule: u64 = |word|::get(@data[..], edge+12u64);
+            let first: u64 = |word|::get(@data[..], edge+16u64);
+            let length: u64 = match rule == 0u64 { true -> frames, false -> |word|::get(@data[..], edge+20u64) };
+            let stop: u64 = at + length;
+            let condition: u64 = match {
+                first + length <= frames -> 0u64,
+                rule == 2u64 && first < frames -> match kind == 1u64 { true -> 0u64, false -> 1u64 },
+                _ -> 2u64
+            };
+            |word|::put(data, edge+20u64, length);
+            |word|::put(data, edge+40u64, condition);
+            match audible { true -> |word|::put(data, node+16u64, 4u64), false -> {} };
+            match stop > longest { true -> |word|::put(data, node+12u64, stop), false -> {} };
+            match {
+                lane == 0u64 && !audible -> 5u64,
+                lane != 0u64 && kind == 2u64 -> 5u64,
+                stop > 4294967295u64 -> 6u64,
+                _ -> 0u64
+            }
+        },
+        op >= 9u64 && !audible -> 7u64,
+        op >= 6u64 && op <= 8u64 && kind == 2u64 -> 8u64,
+        op >= 6u64 -> {
+            let width: u64 = |word|::get(@data[..], source+4u64);
+            let height: u64 = |word|::get(@data[..], source+8u64);
+            match edge == |word|::get(@data[..], node+20u64) {
+                true -> {
+                    |word|::put(data, node+4u64, width);
+                    |word|::put(data, node+8u64, height);
+                    |word|::put(data, node+16u64, kind);
+                },
+                false -> match op == 8u64 && kind != 1u64 && |word|::get(@data[..], node+16u64) == 1u64 {
+                    true -> |word|::put(data, node+16u64, 3u64),
+                    false -> {}
+                }
+            };
+            match frames > longest { true -> |word|::put(data, node+12u64, frames), false -> {} };
+            0u64
+        },
+        _ -> 0u64
+    };
+    status
+}
+
+machine walk(data: @mutable [u8], root: u64, node: u64, order: u64, fuel: u64)
+requires root <= 4294967295u64 && node <= 4294967295u64 && order <= 4294967295u64
+terminates? {
+    let end: u64 = 32u64 + |word|::get(@data[..], 4u64) * 80u64;
+    let mark: u64 = |word|::get(@data[..], node+32u64);
+    let edge: u64 = |word|::get(@data[..], node+40u64);
+    let limit: u64 = |word|::get(@data[..], node+24u64);
+    let source: u64 = |word|::get(@data[..], edge);
+    let child: u64 = |word|::get(@data[..], source+32u64);
+    transition {
+        fuel == 0u64 || end > data.length || order >= 4294967200u64 -> fail(data, 9u64, node),
+        root >= end -> |word|::put(data, 0u64, 0u64),
+        node < 32u64 || node >= end || (node - 32u64) % 80u64 != 0u64 -> fail(data, 1u64, node),
+        mark == 2u64 && root < 4294967200u64 -> walk(data, root+80u64, root+80u64, order, fuel-1u64),
+        edge < limit && (edge < end || edge+48u64 > data.length || source < 32u64 || source >= end) -> fail(data, 1u64, node),
+        edge < limit && child == 1u64 -> fail(data, 2u64, source),
+        edge < limit && child == 0u64 -> descend(data,root,node,order,fuel-1u64,source),
+        edge < limit -> merge(data,root,node,order,fuel-1u64,edge,source),
+        _ -> finish(data,root,node,order,fuel-1u64)
+    }
+}
+
+machine descend(data: @mutable [u8], root: u64, node: u64, order: u64, fuel: u64, source: u64)
+requires root <= 4294967295u64 && node <= 4294967295u64 && order <= 4294967295u64 && source <= 4294967295u64
+terminates? {
+    |word|::put(data, node+32u64, 1u64);
+    |word|::put(data, source+36u64, node);
+    transition { _ -> walk(data, root, source, order, fuel) }
+}
+
+machine merge(data: @mutable [u8], root: u64, node: u64, order: u64, fuel: u64, edge: u64, source: u64)
+requires root <= 4294967295u64 && node <= 4294967295u64 && order <= 4294967295u64 && source <= 4294967295u64 && edge <= 4294967295u64
+terminates? {
+    let code: u64 = absorb(data,node,edge,source);
+    |word|::put(data,node+40u64,edge+48u64);
+    transition code == 0u64 {
+        true -> walk(data,root,node,order,fuel),
+        false -> fail(data,code,node)
+    }
+}
+
+machine finish(data: @mutable [u8], root: u64, node: u64, order: u64, fuel: u64)
+requires root <= 4294967295u64 && node <= 4294967295u64 && order <= 4294967200u64
+terminates? {
+    let parent: u64 = |word|::get(@data[..], node+36u64);
+    match |word|::get(@data[..], node) == 2u64 {
+        true -> {
+            let begin: u64 = |word|::get(@data[..], node+48u64);
+            let stop: u64 = |word|::get(@data[..], node+52u64);
+            let rate: u64 = |word|::get(@data[..], 8u64);
+            match stop > begin && rate <= 120u64 {
+                true -> |word|::put(data,node+12u64,((stop-begin)*rate+999u64)/1000u64),
+                false -> |word|::put(data,node+12u64,0u64)
+            };
+        },
+        false -> {}
+    };
+    |word|::put(data,node+32u64,2u64);
+    |word|::put(data,order+44u64,node);
+    let next: u64 = match parent == 0u64 { true -> root, false -> parent };
+    transition { _ -> walk(data,root,next,order+80u64,fuel) }
+}
+
+public machine resolve(data: @mutable [u8]) terminates? {
+    walk(data, 32u64, 32u64, 32u64, data.length);
+}
