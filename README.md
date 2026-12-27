@@ -1,6 +1,10 @@
 # Genesis
 
-From source, run `npm ci` followed by `npm run build:editor` with Omega installed. Open `build/Genesis.html` in a current desktop Chromium browser. The standalone editor works offline. Alternatively, run `npm start` with Node 22 or newer and open http://127.0.0.1:4173. The prebuilt package requires no installation.
+[Download the portable editor](https://github.com/CathedralOS/Genesis/archive/refs/tags/portable-preview-1.zip) while signed into GitHub with repository access. Extract the ZIP and open **Genesis.html** in Chrome or Edge. If your browser blocks local HTML, run `python3 Start.py` inside the extracted folder (`py Start.py` on Windows). This starts a local server on a random loopback port and opens the editor. Keep the terminal open until you save.
+
+Choose **Open example · Observatory** to edit a ten-second sequence. Click **First contact** to see the title, stills and audio, or **Project graph** to inspect the two grades of the shared scene.
+
+From source, run `npm ci` followed by `npm run build:editor` with Omega installed. Open `build/Genesis.html` in a current desktop Chromium browser. The standalone editor works offline. Alternatively, run `npm start` with Node 22 or newer and open http://127.0.0.1:4173. Opening the prebuilt HTML requires no installation. The optional local launcher uses Python 3.
 
 ## One file
 
@@ -72,6 +76,8 @@ Use the revision printed by plan. Put new media beside the project under fresh f
 ## Build and test
 
 To test [Omega Git package resolution](docs/omega-git.md) against a local Prism snapshot, run `PRISM_ROOT=/path/to/omega-prism npm run build:git-local -- --combined`. This checks all five package trees, builds both workers, disconnects the test remote and rebuilds offline.
+
+Run `npm run build:portable` to package the editor, generated example and Python launcher into `build/Genesis.zip`. It uses the editor and example prerequisites above. With Chromium and Python 3 installed, run `npm run test:portable` to exercise the actual ZIP offline.
 
 The editor-only build is independent of all sample media and codecs. The complete build below also prepares the legacy editors and tests. It requires FFmpeg with libvpx and Flite, ImageMagick with the `convert` command, and a POSIX shell. Run `npm run build:native` before the full build to use Prism for PNG encoding and the native tests. With a local snapshot, set `PRISM_ROOT` to the pinned omega-prism source tree.
 
