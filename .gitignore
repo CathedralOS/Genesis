@@ -1,0 +1,10 @@
+node_modules/
+build/
+omega.lock
+omega.admissions
+
+# Generated demo and codec fixtures stay out of source and history.
+samples/atlas/
+samples/afterlight/*.jpg
+samples/pelagia.genesis.json
+test/fixtures/*.jpg

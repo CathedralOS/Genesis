@@ -1,0 +1,44 @@
+{
+  "name": "genesis",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "genesis": "studio/cli.js",
+    "genesis-layers": "src/cli.js",
+    "genesis-mcp": "src/mcp.js"
+  },
+  "scripts": {
+    "start": "node studio/cli.js serve",
+    "start:layers": "node tools/serve.js",
+    "build:native": "node tools/build.js",
+    "test": "node --test test/*.test.js",
+    "build:motion": "node tools/motion.js",
+    "build:editor": "npm run build:clock && node tools/workbench.js",
+    "fixtures": "node tools/fixtures.js",
+    "bundle": "node tools/workbench.js && npm run fixtures && node tools/bundle.js && node tools/studio.js",
+    "build:clock": "node tools/clock.js",
+    "test:studio": "node --test test/studio.mjs",
+    "build": "npm run build:motion && npm run build:clock && npm run bundle",
+    "test:editor": "node --test --test-concurrency=1 test/editor.mjs test/recovery.mjs",
+    "test:native": "node --test test/native.mjs",
+    "build:git-local": "node tools/git-build.js",
+    "test:psi": "node --test test/psi.mjs",
+    "test:movie": "node --test test/movie.mjs",
+    "test:workbench": "node --test test/workbench.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@resvg/resvg-js": "2.6.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "lucide": "0.468.0",
+    "playwright-core": "1.56.1",
+    "pngjs": "7.0.0"
+  }
+}

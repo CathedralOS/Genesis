@@ -1,0 +1,38 @@
+// Decode a playback request. One cycle advances in whole source frames,
+// and turns around without repeating either endpoint in bounce mode.
+// The six variants combine hold/loop/bounce with forward or reverse.
+public machine index(elapsed: u64, source: u64, timeline: u64, count: u64, flags: u64) -> u64
+requires elapsed <= 65535u64 && source <= 65535u64 && count <= 65535u64 && flags <= 65535u64 {
+    transition {
+        timeline == 0u64 || count < 2u64 -> 0u64,
+        _ -> play(elapsed, source, timeline, count, flags)
+    }
+}
+
+machine bounce(tick: u64, last: u64) -> u64 {
+    transition {
+        last == 0u64 -> 0u64,
+        tick / last % 2u64 == 0u64 -> tick % last,
+        _ -> last - tick % last
+    }
+}
+
+machine play(elapsed: u64, source: u64, timeline: u64, count: u64, flags: u64) -> u64
+requires elapsed <= 65535u64 && source <= 65535u64 && timeline > 0u64 && count >= 2u64 && flags <= 65535u64 {
+    let tick: u64 = elapsed * source / timeline + flags / 6u64;
+    let variant: u64 = flags % 6u64;
+    let last: u64 = count - 1u64;
+    let step: u64 = match variant % 3u64 {
+        0u64 -> match tick < count {
+            true -> tick,
+            false -> last
+        },
+        1u64 -> tick % count,
+        _ -> bounce(tick, last)
+    };
+    transition {
+        variant < 3u64 -> step,
+        step <= last -> last - step,
+        _ -> 0u64
+    }
+}

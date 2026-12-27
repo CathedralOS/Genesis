@@ -1,0 +1,85 @@
+use {prism_dsp}/entropy/deflate.omg as deflate;
+use {prism_png}/png.omg as png;
+use {system}/console/console.omg as console;
+use {system}/filesystem/filesystem.omg as fs;
+use {system}/virtual_memory/pages.omg as pages;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as process;
+
+// Compress one scanline at a time. The filter scratch is bounded by the
+// maximum admitted width, independent of the image height.
+data Encoder {
+    work: |deflate|::DeflateScratch;
+    state: |png|::RowEncoder;
+    filtered: [u8; 16385];
+}
+
+machine encode(w: u32, h: u32, pixels: @[u8], output: @mutable [u8]) -> i32
+terminates? reaches |process|::StandardOutput {
+    transition output.length <= 1073741824u64 {
+        false -> 3,
+        true -> begin(w, h, pixels, output)
+    }
+}
+
+machine rows(enc: @mutable Encoder, pixels: @[u8], output: @mutable [u8], prev: u64, offset: u64, stride: u64) -> i32
+requires output.length <= 1073741824u64
+terminates? reaches |process|::StandardOutput {
+    transition stride > 0u64 && prev <= pixels.length && stride <= pixels.length - prev && offset < pixels.length && stride <= pixels.length - offset {
+        false -> 4,
+        true -> row(enc, pixels, output, prev, offset, stride)
+    }
+}
+
+public machine destination(w: u32, h: u32, pixels: @[u8], capacity: u64) -> i32
+terminates? reaches |vm|::OsPageMemory + |process|::StandardOutput {
+    let result: i32 = match |pages|::allocate_bytes(capacity) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> 3,
+        |pages|::ZeroedAllocation::<u8>::Ready { storage as buffer } -> {
+            mutable output: |pages|::PageBuffer<u8> = move buffer;
+            let code: i32 = encode(w, h, pixels, |pages|::as_mut_slice(@mutable output));
+            |pages|::release_plain::<u8>(move output);
+            code
+        }
+    };
+    result
+}
+
+machine begin(w: u32, h: u32, pixels: @[u8], output: @mutable [u8]) -> i32
+requires output.length <= 1073741824u64
+terminates? reaches |process|::StandardOutput {
+    mutable enc: Encoder;
+    let status: u8 = |png|::begin_rows(output, @mutable enc.work, @mutable enc.state, w, h, 6u8, 8u8, 1u8);
+    transition status == 0u8 {
+        true -> rows(@mutable enc, pixels, output, 0u64, 0u64, (w as u64) * 4u64),
+        false -> 4
+    }
+}
+
+machine row(enc: @mutable Encoder, pixels: @[u8], output: @mutable [u8], prev: u64, offset: u64, stride: u64) -> i32
+requires output.length <= 1073741824u64 && prev <= pixels.length && stride <= pixels.length - prev
+    && offset < pixels.length && stride <= pixels.length - offset
+terminates? reaches |process|::StandardOutput {
+    let end: u64 = offset + stride;
+    let result: |png|::EncodeResult = |png|::encode_row(output, @mutable enc.work, @mutable enc.state,
+        @pixels[offset..end], @pixels[prev..prev + stride], @mutable enc.filtered[..]);
+    transition {
+        result.status != 0u8 -> 4,
+        end < pixels.length && result.bytes_written == 0u64 -> rows(enc, pixels, output, offset, end, stride),
+        end == pixels.length && result.bytes_written > 0u64 && result.bytes_written <= output.length -> send(@output[..result.bytes_written]),
+        _ -> 4
+    }
+}
+
+machine send(bytes: @[u8]) -> i32
+terminates? reaches |process|::StandardOutput {
+    let sent: |fs|::IoResult = |console|::Console::write_stdout_bytes(bytes);
+    let complete: bool8 = match sent {
+        |fs|::IoResult::Ok { count } -> count == bytes.length,
+        _ -> false
+    };
+    transition complete {
+        true -> 0,
+        false -> 5
+    }
+}

@@ -1,0 +1,12 @@
+// An internal cut is the first frame of the next shot. Scale its distance
+// from the enclosing marker by the ratio of frame counts. Counts arrive
+// minus one so a full 65536-frame project fits in one 16-bit word.
+public machine boundary(offset: u64, before: u64, after: u64) -> u64
+requires offset <= 65535u64 && before <= 65535u64 && after <= 65535u64 {
+    let source: u64 = before + 1u64;
+    let target: u64 = after + 1u64;
+    transition {
+        offset > before -> 0u64,
+        _ -> (offset * target + source / 2u64) / source
+    }
+}

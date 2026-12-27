@@ -1,0 +1,127 @@
+// Requests have six little-endian u16s: frame, first, last, mode, rise, fall.
+// 65535 samples a layer interval. 65534 uses last, rise and fall for the
+// text row, stagger and duration. 65533 converts between frame rates,
+// using first and last as rates and returning a raw frame number.
+// 65532 maps cut offsets between stretches and returns raw frame counts.
+// 65531 selects a PNG from an image sequence using elapsed frames,
+// source fps, timeline fps, image count and packed playback options.
+// 65530 scans consecutive 10 ms windows. Peak, threshold, quiet window
+// count and restart flag go in frame, first, last and rise respectively.
+// 65529 starts a PCM stream with channels, gain, rate and fade lengths in ms.
+// 65528 scans the same windows as 65530 and also reports quiet gaps.
+// Other replies are fractions with exact endpoints 0 and 65535.
+use pcm.omg as pcm;
+use phrase.omg as phrase;
+use sequence.omg as sequence;
+use cut.omg as cut;
+use rate.omg as rate;
+use text.omg as text;
+use interval.omg as interval;
+use {system}/console/console.omg as console;
+use {system}/filesystem/filesystem.omg as fs;
+use {omega}/language/core/authority/process_authority.omg as io;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+
+machine progress(frame: u64, first: u64, last: u64, curve: u64) -> u64
+requires frame <= 65535u64 && first <= 65535u64 && last <= 65535u64 {
+    transition {
+        frame <= first -> 0u64,
+        frame >= last -> 65535u64,
+        curve == 2u64 -> 0u64,
+        _ -> interpolate(frame, first, last, curve)
+    }
+}
+
+machine sample(frame: u64, first: u64, last: u64, curve: u64, rise: u64, fall: u64) -> u64
+requires frame <= 65535u64 && first <= 65535u64 && last <= 65535u64 && rise <= 65535u64 && fall <= 65535u64 {
+    transition {
+        curve == 65531u64 -> |sequence|::index(frame, first, last, rise, fall),
+        curve == 65532u64 -> |cut|::boundary(frame, first, last),
+        curve == 65533u64 -> |rate|::convert(frame, first, last),
+        curve == 65534u64 -> |text|::arrival(frame, first, last, rise, fall),
+        curve == 65535u64 -> |interval|::exposure(frame, first, last, rise, fall),
+        _ -> progress(frame, first, last, curve)
+    }
+}
+
+machine word(lo: u8, hi: u8) -> u64 ensures result <= 65535u64 {
+    (lo as u64) + (hi as u64) * 256u64
+}
+
+machine pump(buf: @mutable [u8; 12], pos: u64, detector: u64)
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    transition pos < 12u64 {
+        true -> blocks? receive(buf, pos, detector),
+        false -> blocks? respond(buf, detector)
+    }
+}
+
+machine main() terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    mutable bytes: [u8; 12];
+    blocks? pump(@mutable bytes, 0u64, 0u64);
+}
+
+machine interpolate(frame: u64, first: u64, last: u64, curve: u64) -> u64
+requires first < frame && frame < last && last <= 65535u64 {
+    let t: u64 = ((frame - first) * 65535u64) / (last - first);
+    // Preserve the original mode indices for saved documents.
+    transition {
+        curve == 1u64 && t <= 65535u64 -> t * t * (196605u64 - 2u64 * t) / 4294836225u64,
+        curve == 3u64 && t <= 65535u64 -> t * t / 65535u64,
+        curve == 4u64 && t <= 65535u64 -> t * (131070u64 - t) / 65535u64,
+        _ -> t
+    }
+}
+
+machine receive(buf: @mutable [u8; 12], pos: u64, detector: u64)
+requires pos < 12u64
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    let read: |fs|::IoResult = blocks? |console|::Console::read_stdin_bytes(@mutable buf[pos..]);
+    transition read {
+        |fs|::IoResult::Ok { count } -> blocks? advance(buf, pos, count, detector),
+        _ -> {}
+    }
+}
+
+machine respond(buf: @mutable [u8; 12], detector: u64)
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    let frame: u64 = word(buf[0], buf[1]);
+    let first: u64 = word(buf[2], buf[3]);
+    let last: u64 = word(buf[4], buf[5]);
+    let curve: u64 = word(buf[6], buf[7]);
+    let rise: u64 = word(buf[8], buf[9]);
+    let fall: u64 = word(buf[10], buf[11]);
+    transition curve == 65529u64 {
+        true -> blocks? |pcm|::render(frame, first, last, rise, fall),
+        false -> blocks? reply(buf, detector, frame, first, last, curve, rise, fall)
+    }
+}
+
+machine reply(buf: @mutable [u8; 12], detector: u64, frame: u64, first: u64, last: u64, curve: u64, rise: u64, fall: u64)
+requires frame <= 65535u64 && first <= 65535u64 && last <= 65535u64 && rise <= 65535u64 && fall <= 65535u64
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    let next: u64 = match curve == 65530u64 || curve == 65528u64 {
+        true -> |phrase|::advance(detector, frame, first, last, rise),
+        false -> 0u64
+    };
+    let value: u64 = match curve {
+        65530u64 -> |phrase|::signal(next, last),
+        65528u64 -> |phrase|::edge(detector, next, last, rise),
+        _ -> sample(frame, first, last, curve, rise, fall)
+    };
+    let pair: [u8; 2] = [|cv|::narrow_u64_to_u8_wrapping(value), |cv|::narrow_u64_to_u8_wrapping(value >> 8u64)];
+    let sent: |fs|::IoResult = |console|::Console::write_stdout_bytes(@pair[..]);
+    transition sent {
+        |fs|::IoResult::Ok { count } -> blocks? pump(buf, 0u64, next),
+        _ -> {}
+    }
+}
+
+machine advance(buf: @mutable [u8; 12], pos: u64, count: u64, detector: u64)
+requires pos < 12u64
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    transition count > 0u64 && count <= 12u64 - pos {
+        true -> blocks? pump(buf, pos + count, detector),
+        false -> {}
+    }
+}

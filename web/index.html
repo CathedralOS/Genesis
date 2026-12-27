@@ -1,0 +1,1011 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Genesis · Motion design</title>
+<style>/*STYLE*/</style>
+<body>
+<header>
+  <div id="brand"><svg viewBox="0 0 32 32" width="29" height="29" aria-hidden="true"></svg>Genesis</div>
+  <button id="new" title="New composition"><i data-icon="FilePlus2"></i></button>
+  <button id="open" title="Open document"><i data-icon="FolderOpen"></i></button>
+  <input hidden type="file" id="file" accept=".json">
+  <button id="insert" title="Insert from project" aria-label="Insert from project"><i data-icon="FileInput"></i></button>
+  <input hidden type="file" id="insert-file" accept=".json">
+  <button id="save" title="Save document"><i data-icon="Save"></i></button>
+  <button id="recovery" title="Local recovery"><i data-icon="History"></i></button>
+  <span class="divider"></span>
+  <button id="undo" title="Undo"><i data-icon="Undo2"></i></button>
+  <button id="redo" title="Redo"><i data-icon="Redo2"></i></button>
+  <strong id="title"></strong>
+  <div class="spacer"></div>
+  <button id="agent"><i data-icon="Sparkles"></i><span>Model exchange</span></button>
+  <button class="primary" id="export"><i data-icon="Download"></i><span>Export</span></button>
+  <div id="exports" hidden><button id="extract">Selection as project</button><button id="vector">SVG frame</button><button id="raster">PNG frame</button><button id="sheet-export">Contact sheet</button><button id="movie-export">Video · WebM</button><button id="motion-export">Animated PNG</button><button id="wave-loop" hidden></button><button id="wave-export" hidden>Audio WAV</button><button id="frames-export">PNG sequence</button><button id="overlay-export">Export overlay…</button></div>
+</header>
+<main>
+  <aside id="left">
+    <div class="section"><strong>Layers</strong><small id="count"></small><div class="spacer"></div>
+      <button id="arrange" title="Arrange layers" aria-label="Arrange layers"><i data-icon="Move"></i></button>
+      <button id="edit-text" title="Edit wording across text layers">Edit text</button>
+    </div>
+    <div class="toolbar">
+      <button id="add-image" title="Import a JPEG, PNG, numbered PNGs or a Genesis frame ZIP" aria-label="Import image"><i data-icon="ImagePlus"></i></button>
+      <input hidden type="file" id="png-file" multiple accept=".png,.jpg,.jpeg,image/png,image/jpeg,.zip,application/zip">
+      <button id="add-text" title="Add text"><i data-icon="Type"></i></button>
+      <button id="add-rect" title="Add rectangle"><i data-icon="Square"></i></button>
+      <button id="add-path" title="Draw path" aria-label="Draw path"><i data-icon="PenTool"></i></button>
+      <button id="add-ellipse" title="Add ellipse"><i data-icon="Circle"></i></button>
+      <div class="spacer"></div>
+      <button id="duplicate" title="Duplicate"><i data-icon="Copy"></i></button>
+      <button id="remove" title="Remove"><i data-icon="Trash2"></i></button>
+    </div>
+    <div id="layer-filters">
+      <div class="layer-search">
+        <i data-icon="Search"></i>
+        <input type="search" id="layer-search" aria-label="Find layers" autocomplete="off" spellcheck="false" placeholder="Find layers" maxlength="128">
+        <label><i data-icon="ListFilter"></i><select id="layer-kind" aria-label="Filter layers" title="Filter layers"><option value="">All layers</option></select></label>
+      </div>
+      <button class="filter-tag" id="layer-chip" hidden title="Remove filter"><span></span><i data-icon="X"></i></button>
+    </div>
+    <button id="reveal" hidden>Reveal selected layer</button>
+    <div id="layers"></div>
+    <div id="project-tools"><button id="composition"><i data-icon="Frame"></i>Composition</button>
+      <button id="templates" title="Templates" aria-label="Templates"><i data-icon="PanelsTopLeft"></i><span>Templates</span></button></div>
+  </aside>
+  <section id="center">
+    <div id="stage"><div id="paper"></div></div>
+    <div id="view"><span id="dimensions"></span><button id="reframe" title="Resize the canvas and reposition artwork"><i data-icon="Frame"></i>Reframe</button><button id="captions" title="Edit captions, import or export subtitles" aria-label="Captions"><i data-icon="Captions"></i><span>Captions</span></button><button id="sound" title="Audio track" aria-label="Audio"><i data-icon="AudioLines"></i><span>Audio</span></button><div class="spacer"></div><button id="minus" title="Zoom out">−</button><button id="fit" title="Fit composition">Fit</button><button id="plus" title="Zoom in">+</button></div>
+    <div id="timeline">
+      <div class="transport">
+        <button id="restart" title="First frame"><i data-icon="SkipBack"></i></button>
+        <button id="play" title="Play or pause"></button>
+        <button id="next" title="Next frame"><i data-icon="StepForward"></i></button>
+        <code id="clock"></code>
+        <div class="line steps">
+          <button id="prev-key" title="Previous keyframe ["><i data-icon="ChevronLeft"></i></button>
+          <input id="frame-number" type="number" min="0" step="1" aria-label="Current frame" title="Go to frame">
+          <button id="next-key" title="Next keyframe ]"><i data-icon="ChevronRight"></i></button>
+        </div>
+        <div class="spacer"></div>
+        <small id="rate"></small>
+        <button id="split" title="Split selected layer at the playhead · S" aria-label="Split layer"><i data-icon="Scissors"></i><span>Split</span></button>
+        <button id="roll" title="Roll cut · R" aria-label="Roll cut"><i data-icon="MoveHorizontal"></i><span>Roll</span></button>
+        <button id="guides" title="Timing guides · M to mark the current frame" aria-label="Timing guides"><i data-icon="Flag"></i><span>Guides</span></button>
+        <button id="pace" title="Retime composition" aria-label="Retime composition"><i data-icon="Timer"></i><span>Retime</span></button>
+        <button id="key" title="Keyframe selected transform"><i data-icon="DiamondPlus"></i>Keyframe</button>
+      </div>
+      <div id="loop-controls" class="loop-controls" hidden></div>
+      <div id="tracks"></div>
+    </div>
+  </section>
+  <aside id="right">
+    <div class="section"><strong>Inspector</strong><div class="spacer"></div><button id="up" title="Bring forward"><i data-icon="ArrowUp"></i></button><button id="down" title="Send backward"><i data-icon="ArrowDown"></i></button></div>
+    <div id="properties"></div>
+  </aside>
+</main>
+<footer id="review" hidden><b id="review-label">Proposal preview</b><span id="changes"></span><button id="adjust-roll" hidden>Adjust cut</button><button id="adjust-timing" hidden>Adjust timing</button><button id="adjust-layout" hidden>Adjust layout</button><button id="mask-review" hidden>Adjust mask</button><button id="path-review" hidden>Adjust path</button><button id="word-review" hidden>Adjust text</button><button id="pick-open">Review edits</button><button id="sheet-review">Frames</button><button id="compare">Show original</button><button id="reject">Discard</button><button class="primary" id="accept">Apply edits</button></footer>
+<dialog id="cue-dialog" aria-labelledby="cue-title">
+  <div class="section">
+    <strong id="cue-title">Captions</strong>
+    <select id="cue-track" aria-label="Caption track"></select>
+    <div class="spacer"></div>
+    <button id="cue-import"><i data-icon="FolderOpen"></i>Import<span> SRT / VTT</span></button>
+    <input hidden type="file" id="cue-file" accept=".srt,.vtt,text/vtt">
+    <button id="cue-close" aria-label="Close captions"><i data-icon="X"></i></button>
+  </div>
+  <div id="cue-body">
+    <section id="cue-entries">
+      <div class="line"><b id="cue-count">Cues</b><div class="spacer"></div><button id="cue-add">+ Add at playhead</button></div>
+      <small>Start and end in frames · End is the first frame off</small>
+      <div id="cue-list"></div>
+    </section>
+    <section id="cue-preview">
+      <div id="cue-stage"><div id="cue-picture"></div><small hidden id="cue-overflow">Caption extends outside the frame</small></div>
+      <div id="cue-strip"></div>
+      <div class="line" id="cue-player">
+        <button id="cue-play" aria-label="Play or pause captions"><i data-icon="Play"></i></button>
+        <input type="range" min="0" id="cue-time" aria-label="Caption preview">
+        <code id="cue-clock"></code>
+        <input type="number" min="0" id="cue-at" aria-label="Caption frame">
+      </div>
+      <div class="line" id="cue-style">
+        <b id="cue-style-label">New cues</b>
+        <label>Position<select id="cue-position"><option value="bottom">Bottom</option><option value="center">Center</option><option value="top">Top</option></select></label>
+        <label>Size<input id="cue-size" type="number" min="1" max="2048" step="any"></label>
+        <label>Color<input id="cue-fill" type="color" value="#ffffff"></label>
+      </div>
+      <div class="line" id="cue-tools">
+        <label><input id="cue-extend" type="checkbox"> Extend to fit</label>
+        <div class="spacer"></div>
+        <button id="cue-srt"><i data-icon="Download"></i>SRT</button>
+        <button id="cue-vtt"><i data-icon="Download"></i>WebVTT</button>
+      </div>
+    </section>
+  </div>
+  <div class="line" id="cue-actions">
+    <small id="cue-status" role="status"></small>
+    <button id="cue-cancel">Cancel</button>
+    <button id="cue-model" title="Apply, then open Model exchange with just the caption text selected"><i data-icon="Sparkles"></i>Apply &amp; translate</button>
+    <button id="cue-apply" class="primary">Apply</button>
+  </div>
+</dialog>
+<dialog id="guide-dialog" aria-labelledby="guide-title">
+  <div class="section">
+    <strong id="guide-title">Timing guides</strong><small id="guide-count"></small>
+    <div class="spacer"></div>
+    <button id="guide-close" aria-label="Close guides"><i data-icon="X"></i></button>
+  </div>
+  <div id="guide-body">
+    <div id="guide-view">
+      <div id="guide-stage"><div id="guide-art"></div></div>
+      <div id="guide-strip" aria-label="Timing guide positions">
+        <canvas></canvas><div id="guide-marks"></div><i id="guide-head"></i>
+      </div>
+      <div class="line" id="guide-player">
+        <button id="guide-play" title="Play or pause" aria-label="Play or pause guides"><i data-icon="Play"></i></button>
+        <input id="guide-at" type="number" min="0" aria-label="Current guide preview frame">
+        <input id="guide-time" type="range" min="0" aria-label="Seek in recording">
+        <button id="guide-add">Mark <kbd>M</kbd></button>
+      </div>
+      <div id="guide-detection">
+        <div><strong>Find sound after silence</strong><small>Uses the recording before volume and mute.</small></div>
+        <label>Threshold · dBFS<input id="guide-level" type="number" step="1" min="-60" max="-1"></label>
+        <label>Quiet gap · ms<input id="guide-gap" type="number" min="50" max="5000" step="10"></label>
+        <button id="guide-detect">Detect</button>
+      </div>
+      <small id="guide-tip">Press M during playback or drag a numbered pin. Use Audio to attach a recording.</small>
+    </div>
+    <div id="guide-panel">
+      <div class="line"><strong>Guides</strong><div class="spacer"></div><button id="guide-clear">Clear all</button></div>
+      <div id="guide-labels"><small>Go</small><small>Frame</small><small>Label</small><small>Share</small></div>
+      <div id="guide-list"></div>
+      <div id="guide-privacy"><strong id="guide-sharing"></strong><small>Only checked frames and labels appear in Timing only briefs. Audio stays local. Saved projects contain all guides.</small></div>
+    </div>
+  </div>
+  <div id="guide-actions" class="line">
+    <small id="guide-status" role="status"></small>
+    <button id="guide-cancel">Cancel</button><button id="guide-apply" class="primary">Apply guides</button>
+  </div>
+</dialog>
+
+<dialog id="sound-dialog" aria-labelledby="sound-title">
+  <div class="section">
+    <strong id="sound-title">Audio track</strong><small id="sound-info"></small><div class="spacer"></div>
+    <button id="sound-open">Import WAV</button><input hidden type="file" id="sound-file" accept=".wav,audio/wav">
+    <button id="sound-remove">Remove</button>
+    <button id="sound-close" aria-label="Close audio"><i data-icon="X"></i></button>
+  </div>
+  <div id="sound-body">
+    <div id="sound-board"><div id="sound-paper"></div></div>
+    <div id="sound-controls">
+      <div class="line">
+        <button id="sound-play" aria-label="Play or pause sound"><i data-icon="Play"></i></button>
+        <input id="sound-time" type="range" min="0" aria-label="Preview frame"><small id="sound-at"></small>
+      </div>
+      <div id="sound-wave" title="Click to seek. Drag horizontally to move the recording.">
+        <canvas></canvas><i></i>
+        <span hidden id="sound-rise" title="Drag to fade in" aria-hidden="true"></span>
+        <span hidden id="sound-fall" title="Drag to fade out" aria-hidden="true"></span>
+      </div>
+      <div class="line" id="sound-settings">
+        <label>Start frame<input type="number" step="1" id="sound-offset" min="-65535" max="65535"></label>
+        <button id="sound-align">At playhead</button>
+        <label>Volume %<input type="number" id="sound-gain" step="1" min="0" max="200"></label>
+        <input type="range" min="0" max="200" id="sound-slider" aria-label="Adjust volume">
+        <label>Fade in · ms<input type="number" id="sound-in" step="1" min="0" max="60000"></label>
+        <label>Fade out · ms<input type="number" id="sound-out" step="1" min="0" max="60000"></label>
+        <label class="sound-check"><input type="checkbox" id="sound-muted">Mute</label>
+        <label class="sound-check"><input type="checkbox" id="sound-extend">Extend to fit</label>
+      </div>
+      <div id="sound-actions" class="line">
+        <button id="sound-trim">Trim source</button>
+        <small id="sound-note"></small>
+        <div class="spacer"></div>
+        <button id="sound-revert" hidden>Revert mix</button>
+        <button id="sound-brief" title="Share duration, safe volume and settings only">Save brief</button>
+        <button id="sound-mix" title="Preview volume and fades from a JSON reply">Load mix</button>
+        <input hidden type="file" id="sound-reply" accept=".json">
+      </div>
+    </div>
+  </div>
+  <footer>
+    <small id="sound-status" role="status"></small><div class="spacer"></div>
+    <button id="sound-save" title="Download the full timeline with offset, volume, fades and mute applied">Save WAV</button>
+    <button id="sound-cancel">Cancel</button>
+    <button class="primary" id="sound-apply">Apply</button>
+  </footer>
+</dialog>
+
+<dialog id="trim-dialog" aria-labelledby="trim-title">
+  <div class="section">
+    <strong id="trim-title">Trim source</strong><small id="trim-info"></small><div class="spacer"></div>
+    <button id="trim-close" aria-label="Close source trimmer"><i data-icon="X"></i></button>
+  </div>
+  <div id="trim-body">
+    <div class="line">
+      <button id="trim-play">Play selection</button>
+      <label class="sound-check"><input id="trim-loop" type="checkbox">Loop</label>
+      <div class="spacer"></div><output id="trim-clock"></output>
+    </div>
+    <div>
+      <div id="trim-ticks" aria-hidden="true"></div>
+      <div id="trim-plot" title="Drag either edge to trim. Drag inside to shift the selection.">
+        <canvas></canvas><div id="trim-selection"></div>
+        <i id="trim-left" aria-hidden="true"></i><i id="trim-right" aria-hidden="true"></i>
+        <b id="trim-needle" hidden></b>
+      </div>
+    </div>
+    <div class="line" id="trim-values">
+      <label>In<input id="trim-start" type="number" min="0"></label>
+      <label>Out · exclusive<input id="trim-end" type="number" min="0"></label>
+      <label>Units<select id="trim-units"><option value="time">Seconds</option><option value="sample">Samples</option></select></label>
+      <button id="trim-all">Full recording</button>
+      <div class="spacer"></div>
+      <div id="trim-summary"><small>Selected</small><strong id="trim-duration"></strong></div>
+    </div>
+    <div id="trim-found">
+      <strong>Detected passages</strong><small id="trim-count"></small>
+      <div id="trim-passages"></div>
+    </div>
+    <small id="trim-status" role="status"></small>
+  </div>
+  <footer>
+    <button id="trim-save" title="Save the selected source without processing">Save selection WAV</button>
+    <div class="spacer"></div>
+    <button id="trim-cancel">Cancel</button>
+    <button id="trim-apply" class="primary">Use selection</button>
+  </footer>
+</dialog>
+
+<dialog id="table-dialog" aria-labelledby="table-title">
+  <div class="section">
+    <strong id="table-title">Variant table</strong><small id="table-count"></small>
+    <div class="spacer"></div>
+    <button id="table-open">Open CSV</button><input type="file" id="table-file" hidden accept=".csv,.tsv">
+    <button id="table-save">Save CSV</button>
+    <button id="table-close" aria-label="Close variant table"><i data-icon="X"></i></button>
+  </div>
+  <div id="table-body">
+    <div id="table-strip" aria-label="Variant previews"></div>
+    <div id="table-tools" class="line">
+      <button id="table-add">+ Add row</button>
+      <button id="table-copy" aria-label="Duplicate row" title="Duplicate row"><i data-icon="Copy"></i></button>
+      <button id="table-delete" aria-label="Delete row" title="Delete row"><i data-icon="Trash2"></i></button>
+      <div class="divider"></div>
+      <button id="table-undo" aria-label="Undo table edit" title="Undo table edit"><i data-icon="Undo2"></i></button>
+      <button id="table-redo" aria-label="Redo table edit" title="Redo table edit"><i data-icon="Redo2"></i></button>
+      <div class="spacer"></div>
+      <label for="table-time">Frame</label><input type="range" id="table-time" min="0"><small id="table-at"></small>
+    </div>
+    <div id="table-scroll">
+      <table id="table-grid" aria-label="Variant values"><thead></thead><tbody></tbody></table>
+    </div>
+  </div>
+  <div id="table-tip"><small>Paste cells from a spreadsheet. Blank cells use the master. Enter a single backslash to clear text.</small></div>
+  <footer>
+    <small id="table-status" role="status"></small><div class="spacer"></div>
+    <button id="table-cancel">Cancel</button>
+    <button id="table-accept" class="primary">Use rows</button>
+  </footer>
+</dialog>
+<dialog id="proof-dialog" aria-labelledby="proof-title">
+  <div class="section">
+    <strong id="proof-title">Batch proof</strong><div class="spacer"></div>
+    <button id="proof-notes" title="Save field names, variant numbers and edge warnings to share with a model">Save notes</button>
+    <button id="proof-save" class="primary">Save PNG</button>
+    <button id="proof-close" aria-label="Close batch proof"><i data-icon="X"></i></button>
+  </div>
+  <div id="proof-body">
+    <div id="proof-view">
+      <div id="proof-board"><div id="proof-art"></div></div>
+      <div class="line"><label for="proof-time">Frame</label><input id="proof-time" type="range" min="0"><small id="proof-at"></small></div>
+    </div>
+    <div id="proof-panel">
+      <strong id="proof-status" role="status"></strong>
+      <small>Click a version to edit. Edge checks use visible text fields before masks.</small>
+      <div id="proof-list"></div>
+      <button id="proof-keep" title="Save checked rows as a new variants file"></button>
+      <small>Selection saves a variants file. The PNG includes every version.</small>
+    </div>
+  </div>
+  <div id="proof-measure" aria-hidden="true"></div>
+</dialog>
+<dialog id="tpl-dialog" aria-labelledby="tpl-title">
+  <div class="section">
+    <strong id="tpl-title">Templates</strong>
+    <div class="spacer"></div>
+    <button id="tpl-load">Load template</button><input type="file" id="tpl-file" hidden accept=".json">
+    <button id="tpl-save">Save template</button>
+    <button id="tpl-close" aria-label="Close templates"><i data-icon="X"></i></button>
+  </div>
+  <div id="tpl-body">
+    <div id="tpl-sidebar">
+      <div class="line" id="tpl-tabs">
+        <button id="tpl-fields">Fields</button><button id="tpl-variants">Variants</button>
+      </div>
+      <div id="tpl-design">
+        <small>Choose what people and models can change. Only field values, limits and image labels go into a brief.</small>
+        <label>Layer property<select id="tpl-target"></select></label>
+        <div class="line">
+          <label>Field name<input id="tpl-key" placeholder="Headline" maxlength="48" autocomplete="off"></label>
+          <label id="tpl-limit-wrap">Text limit<input type="number" id="tpl-limit" min="1" max="512" value="512"></label>
+          <button id="tpl-add">Add field</button>
+        </div>
+        <label id="tpl-link-wrap"><input type="checkbox" id="tpl-link"><span></span></label>
+        <div id="tpl-library">
+          <b>Image choices</b>
+          <small>All image fields share this set of approved images.</small>
+          <div class="line"><input id="tpl-label" aria-label="Image label" placeholder="Image label" maxlength="48"><button id="tpl-image">Add image</button></div>
+          <input type="file" hidden id="tpl-png" accept=".png,.jpg,.jpeg,image/png,image/jpeg">
+          <div id="tpl-chips"></div>
+        </div>
+        <div id="tpl-list"></div>
+      </div>
+      <div id="tpl-edit" hidden>
+        <div class="line">
+          <select id="tpl-row" aria-label="Choose variant"></select>
+          <button id="tpl-duplicate" title="Duplicate variant"><i data-icon="Copy"></i>Duplicate</button>
+          <button id="tpl-delete" aria-label="Remove variant" title="Remove variant"><i data-icon="Trash2"></i></button>
+        </div>
+        <label>Variant name<input id="tpl-name" maxlength="64"></label>
+        <div id="tpl-values"></div>
+        <div class="line"><button id="tpl-reset">Reset values</button><div class="spacer"></div><button id="tpl-write">Save variants</button></div>
+      </div>
+      <div class="line" id="tpl-exchange">
+        <button id="tpl-table" title="Edit a table, paste rows or exchange CSV files">Table</button>
+        <button id="tpl-brief">Save brief</button>
+        <button id="tpl-import">Load variants</button><input type="file" id="tpl-response" hidden accept=".json,.csv,.tsv">
+      </div>
+    </div>
+    <div id="tpl-view">
+      <div id="tpl-board"><div id="tpl-paper"></div></div>
+      <div class="line" id="tpl-transport">
+        <button id="tpl-play" aria-label="Play or pause"><i data-icon="Play"></i></button>
+        <input id="tpl-time" type="range" aria-label="Preview frame" min="0"><small id="tpl-at"></small>
+        <button id="tpl-proof">Proof sheet</button>
+        <button id="tpl-compare" aria-pressed="false">Master</button>
+      </div>
+    </div>
+  </div>
+  <footer>
+    <small id="tpl-status" role="status"></small><div class="spacer"></div>
+    <select id="tpl-format" aria-label="Batch format"><option value="json">Projects</option><option value="png">Current PNGs</option></select>
+    <button id="tpl-export">Save ZIP</button>
+    <button id="tpl-apply" class="primary">Apply variant</button>
+  </footer>
+</dialog>
+<dialog id="reframe-dialog" aria-labelledby="reframe-title">
+  <div class="section">
+    <strong id="reframe-title">Reframe</strong><small id="reframe-info"></small>
+    <div class="spacer"></div>
+    <button id="reframe-load">Load plan</button>
+    <input type="file" hidden id="reframe-file" accept=".json">
+    <button id="reframe-save">Save plan</button>
+    <button id="reframe-close" aria-label="Close reframe"><i data-icon="X"></i></button>
+  </div>
+  <div id="reframe-body">
+    <div id="reframe-settings">
+      <fieldset>
+        <label class="wide">Canvas size
+          <select id="reframe-preset">
+            <option value="">Custom</option>
+            <option value="source">Match source</option>
+            <option value="1080x1920">Vertical · 9∶16</option>
+            <option value="1080x1350">Portrait · 4∶5</option>
+            <option value="1080x1080">Square · 1∶1</option>
+            <option value="1920x1080">Widescreen · 16∶9</option>
+            <option value="720x1280">Vertical HD · 9∶16</option>
+            <option value="1280x720">Landscape HD · 16∶9</option>
+          </select>
+        </label>
+        <div class="wide line" id="reframe-dimensions">
+          <label>Width<input id="reframe-width" type="number" min="1" max="4096"></label>
+          <button id="reframe-swap" aria-label="Swap width and height" title="Swap width and height">⇄</button>
+          <label>Height<input id="reframe-height" type="number" min="1" max="4096"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <div class="line wide"><b>Placement</b><div class="spacer"></div><button id="reframe-reset">Reset</button></div>
+        <select class="wide" id="reframe-target" aria-label="Placement target"></select>
+        <small class="wide" id="reframe-detail"></small>
+        <label class="wide">Scale artwork
+          <select id="reframe-mode">
+            <option value="fit">Fit entire canvas</option>
+            <option value="fill">Fill and crop</option>
+            <option value="width">Match width</option>
+            <option value="height">Match height</option>
+            <option value="actual">Keep pixel size</option>
+          </select>
+        </label>
+        <div>
+          <label>Anchor</label>
+          <div id="reframe-anchor" role="group" aria-label="Anchor"></div>
+        </div>
+        <div id="reframe-zoom-controls">
+          <label>Zoom %<input id="reframe-zoom" type="number" min="1" max="10000" step="any"></label>
+          <input id="reframe-scale" type="range" aria-label="Adjust zoom" min="10" max="300">
+          <small id="reframe-factor"></small>
+        </div>
+        <label>Offset X<input id="reframe-dx" type="number" step="any"></label>
+        <label>Offset Y<input id="reframe-dy" type="number" step="any"></label>
+      </fieldset>
+      <div class="line" id="reframe-exceptions"></div>
+    </div>
+    <div id="reframe-preview">
+      <div class="line" id="reframe-tools">
+        <button id="reframe-pick" aria-pressed="false">Pick layer</button>
+        <div class="spacer"></div>
+        <button id="reframe-outside" title="Show artwork beyond the output edges" aria-pressed="true">Outside</button>
+        <select id="reframe-guide" aria-label="Preview guides">
+          <option value="off">Guides</option>
+          <option value="thirds">Thirds</option>
+          <option value="inset">5% inset</option>
+          <option value="both">Both</option>
+        </select>
+        <button id="reframe-compare">Show original</button>
+      </div>
+      <div id="reframe-stage">
+        <div id="reframe-board">
+          <div id="reframe-art"></div>
+          <div id="reframe-grid" hidden></div><div id="reframe-inset" hidden></div>
+        </div>
+      </div>
+      <small id="reframe-hint"></small>
+      <div id="reframe-player" class="line">
+        <button id="reframe-play" aria-label="Play or pause reframe preview"><i data-icon="Play"></i></button>
+        <input id="reframe-time" type="range" min="0" aria-label="Preview resized artwork">
+        <input id="reframe-at" type="number" min="0" aria-label="Reframe preview frame">
+      </div>
+    </div>
+  </div>
+  <div class="line" id="reframe-actions">
+    <small id="reframe-status" role="status"></small>
+    <button id="reframe-cancel">Cancel</button>
+    <button id="reframe-copy"><i data-icon="Download"></i>Save copy</button>
+    <button id="reframe-apply" class="primary">Apply size</button>
+  </div>
+</dialog>
+<template id="loop-template">
+  <button data-mark="first" title="Set In at the playhead · I">In</button>
+  <input data-loop="first" type="number" min="0" step="1" aria-label="Loop first frame">
+  <button data-mark="last" title="Set Out at the playhead · O">Out</button>
+  <input data-loop="last" type="number" min="0" step="1" aria-label="Loop last frame">
+  <small data-loop="length"></small>
+  <button data-loop="around" title="One second on either side of the playhead · L">±1s</button>
+  <button data-loop="shot" title="Between adjacent layer cuts">Shot</button>
+  <button data-loop="guides" title="Between adjacent timing guides">Guides</button>
+  <button data-loop="clear" aria-label="Clear loop" title="Clear loop and play the full timeline">×</button>
+</template>
+<dialog id="pick-dialog" aria-labelledby="pick-title">
+  <div class="section">
+    <strong id="pick-title">Review edits</strong><small id="pick-name"></small><div class="spacer"></div>
+    <button id="feedback-toggle" aria-pressed="false" aria-controls="feedback-panel">Notes</button>
+    <button id="pick-close" aria-label="Back to full proposal"><i data-icon="X"></i></button>
+  </div>
+  <div id="pick-body">
+    <div id="pick-preview">
+      <div class="line" id="pick-modes">
+        <button data-mode="wipe">Wipe</button>
+        <button data-mode="difference" title="Black where the displayed colors match">Difference</button>
+        <button data-mode="original">Original</button>
+        <button data-mode="selected">Selection</button>
+      </div>
+      <div id="pick-stage">
+        <div id="pick-board">
+          <div id="pick-before"></div><div id="pick-after"></div>
+          <div id="pick-divider" role="slider" tabindex="0" aria-label="Original on left, selection on right" aria-valuemin="0" aria-valuemax="100"></div>
+        </div>
+      </div>
+      <small id="pick-hint"></small>
+      <div id="pick-track">
+        <canvas id="pick-wave" hidden></canvas>
+        <div id="pick-region" class="loop-region" hidden></div>
+        <div id="feedback-marks"></div><div id="pick-events"></div><div id="pick-head"></div>
+      </div>
+      <div id="pick-loop-controls" class="loop-controls" hidden></div>
+      <div id="pick-player" class="line">
+        <button id="pick-play" aria-label="Play comparison"><i data-icon="Play"></i></button>
+        <button id="pick-listen" aria-label="Hear recording" title="Hear recording in comparison" hidden></button>
+        <button id="pick-loop" aria-label="Loop range" title="Loop range · I for In, O for Out, L for ±1s">Loop</button>
+        <input id="pick-time" type="range" min="0" aria-label="Compare frame">
+        <button id="pick-prev" title="Previous edit frame"><i data-icon="ChevronLeft"></i></button>
+        <input id="pick-at" type="number" min="0" aria-label="Review frame">
+        <button id="pick-next" title="Next edit frame"><i data-icon="ChevronRight"></i></button>
+      </div>
+    </div>
+    <div id="pick-sidebar">
+      <div class="section" id="pick-edits"><strong id="pick-count"></strong><div class="spacer"></div>
+        <button id="pick-all">All</button><button id="pick-none">None</button></div>
+      <div id="pick-list"></div>
+      <div id="feedback-panel" hidden>
+        <div class="section">
+          <button id="feedback-back">‹ Edits</button><div class="spacer"></div>
+          <button id="feedback-load">Load notes</button>
+          <button id="feedback-compare" title="Compare the proposal with a replacement reply">Load revision</button>
+          <input type="file" accept=".json" id="feedback-reply" hidden>
+          <input type="file" accept=".json" id="feedback-file" hidden>
+        </div>
+        <div id="feedback-scroll">
+          <div id="feedback-compose">
+            <div class="line">
+              <button id="feedback-frame" aria-pressed="true">Frame</button>
+              <button id="feedback-loop" aria-pressed="false">Loop</button>
+            </div>
+            <textarea id="feedback-text" rows="3" maxlength="512" aria-label="Revision note" placeholder="What should change here?" spellcheck="true"></textarea>
+            <div class="line"><small>Ctrl / ⌘ + Enter</small><div class="spacer"></div>
+              <button id="feedback-cancel" hidden>Cancel</button>
+              <button id="feedback-add">Add note</button>
+            </div>
+          </div>
+          <small id="feedback-status" role="status"></small>
+          <div class="line" id="feedback-mismatch" hidden>
+            <button id="feedback-restore">Restore selection</button>
+            <button id="feedback-clear">Clear notes</button>
+          </div>
+          <div id="feedback-list"></div>
+          <details id="feedback-details" hidden><summary>Revised operations</summary><pre></pre></details>
+          <small id="feedback-help">Save notes to keep them after review. A request adds your scoped brief and the checked proposal. Check the text before sharing.</small>
+        </div>
+        <div id="feedback-actions" class="line">
+          <button id="feedback-save">Save notes</button>
+          <button id="feedback-request" class="primary">Save model request</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="pick-actions" class="line">
+    <small role="status" id="pick-note"></small>
+    <button id="pick-cancel">Back</button>
+    <button id="pick-save" title="Save the selected edits as a proposal"><i data-icon="Download"></i>Save proposal</button>
+    <button id="pick-apply" class="primary">Apply selected</button>
+  </div>
+</dialog>
+<dialog id="gradient-dialog" aria-labelledby="grad-title">
+  <div class="section">
+    <strong id="grad-title">Gradient fill</strong><small id="grad-layer"></small><div class="spacer"></div>
+    <button id="grad-compare">Show original</button>
+    <button id="grad-close" title="Close"><i data-icon="X"></i></button>
+  </div>
+  <div id="grad-body">
+    <div id="grad-view">
+      <div id="grad-stage"></div>
+      <div class="line">
+        <button id="grad-hide" title="Toggle handles" aria-label="Toggle handles"><i data-icon="Eye"></i></button>
+        <input type="range" min="0" id="grad-time" aria-label="Scrub gradient">
+        <small>Frame</small><input id="grad-frame" type="number" min="0" aria-label="Gradient frame">
+      </div>
+    </div>
+    <fieldset id="grad-fields">
+      <div class="wide line">
+        <button id="grad-linear">Linear</button><button id="grad-radial">Radial</button>
+      </div>
+      <div class="wide line"><strong>Color stops</strong><div class="spacer"></div>
+        <button id="grad-reverse">Reverse</button><button id="grad-add" title="Add stop">+</button><button id="grad-remove" title="Remove stop">−</button>
+      </div>
+      <div class="wide" id="grad-ramp" title="Click to add a stop or drag a stop to move it"></div>
+      <div class="wide line">
+        <input type="color" id="grad-picker" aria-label="Pick stop color">
+        <input id="grad-hex" aria-label="Stop color" spellcheck="false" maxlength="7">
+        <button id="grad-solid" title="Replace this gradient and its motion with the selected color">Use solid</button>
+      </div>
+      <label>Position %<input id="grad-position" type="number" min="0" max="100" step="0.1"></label>
+      <label>Opacity %<input id="grad-alpha" type="number" min="0" max="100" step="1"></label>
+      <div id="grad-geometry" class="wide line"><strong>Handles</strong><div class="spacer"></div><button id="grad-fit">Fit to layer</button></div>
+      <label><span>Start X</span><input id="grad-x" type="number" step="any"></label>
+      <label><span>Start Y</span><input id="grad-y" type="number" step="any"></label>
+      <label><span>End X</span><input id="grad-u" type="number" step="any"></label>
+      <label><span>End Y</span><input id="grad-v" type="number" step="any"></label>
+      <div class="wide line"><button id="grad-key"></button><select id="grad-ease" aria-label="Gradient easing"></select></div>
+      <small class="wide" id="grad-note"></small>
+    </fieldset>
+  </div>
+  <div class="line" id="grad-actions">
+    <small id="grad-status" role="status"></small><div class="spacer"></div>
+    <button id="grad-cancel">Cancel</button><button id="grad-apply" class="primary">Apply gradient</button>
+  </div>
+</dialog>
+<dialog id="roll-dialog" aria-labelledby="roll-title">
+  <div class="section">
+    <strong id="roll-title">Roll cut</strong><div class="spacer"></div>
+    <select id="roll-cut" aria-label="Original cut"></select>
+    <button id="roll-close" aria-label="Cancel roll"><i data-icon="X"></i></button>
+  </div>
+  <div id="roll-body">
+    <div id="roll-pair">
+      <section><div class="roll-picture" id="roll-left"></div><div>Outgoing · Last frame <b id="roll-end"></b></div></section>
+      <section><div class="roll-picture" id="roll-right"></div><div>Incoming · First frame <b id="roll-start"></b></div></section>
+    </div>
+    <section id="roll-loop" hidden><div class="roll-picture" id="roll-loop-picture"></div><div id="roll-loop-label"></div></section>
+    <div class="roll-grid">
+      <div id="roll-outgoing" aria-label="Outgoing layers"></div>
+      <div id="roll-incoming" aria-label="Incoming layers"></div>
+    </div>
+    <div class="line" id="roll-controls">
+      <button id="roll-play">Play cut</button><button id="roll-original">Show original</button>
+      <div class="spacer"></div>
+      <button id="roll-prev" aria-label="Cut one frame earlier"><i data-icon="ChevronLeft"></i></button>
+      <input id="roll-to" type="number" aria-label="New cut frame" step="1">
+      <button id="roll-next" aria-label="Cut one frame later"><i data-icon="ChevronRight"></i></button>
+      <b id="roll-delta"></b><button id="roll-reset">Reset</button>
+    </div>
+    <div id="roll-track" title="Drag the boundary or click a guide">
+      <canvas id="roll-wave" hidden></canvas>
+      <div id="roll-strip"></div><div id="roll-pins"></div>
+      <i id="roll-origin"></i><i id="roll-needle"></i>
+      <input id="roll-slider" type="range" step="1" aria-label="Move cut within available frames">
+    </div>
+    <small id="roll-status" role="status"></small>
+  </div>
+  <div class="line" id="roll-actions">
+    <button id="roll-brief" title="Share only checked IDs, frame rate, duration and cut limits">Save brief</button>
+    <button id="roll-load">Load proposal</button>
+    <input type="file" accept=".json" hidden id="roll-file">
+    <button id="roll-save" title="Proposal for checked layers only">Save proposal</button>
+    <div class="spacer"></div><button id="roll-cancel">Cancel</button>
+    <button id="roll-apply" class="primary">Apply cut</button>
+  </div>
+</dialog>
+<dialog id="pace-dialog" aria-labelledby="pace-title">
+  <div class="section">
+    <strong id="pace-title">Retime animation</strong><small id="pace-scope"></small>
+    <div class="spacer"></div><button id="pace-close" title="Close"><i data-icon="X"></i></button>
+  </div>
+  <div id="pace-body">
+    <div id="pace-settings">
+      <div id="pace-length">
+        <label>Output frames<input id="pace-frames" type="number" min="1" max="65536"></label>
+        <div><strong id="pace-duration"></strong><small id="pace-rate"></small></div>
+      </div>
+      <div class="line" id="pace-presets">
+        <button id="pace-slow">½ speed</button><button id="pace-normal">1×</button><button id="pace-fast">2× speed</button>
+      </div>
+      <div id="pace-note"></div>
+      <div class="line"><strong>Timing markers</strong><div class="spacer"></div>
+        <button id="pace-reset">Reset</button>
+      </div>
+      <div id="pace-labels"><small>Original</small><small>New</small></div>
+      <div id="pace-rows"></div>
+      <div class="line" id="pace-tools"><button id="pace-add">Add marker</button><button id="pace-detect">Use cuts</button><button id="pace-match" hidden>Match guides</button></div>
+      <small>Drag the dividers or enter frame pairs. Markers move existing keys and cuts. They add no new keys.</small>
+    </div>
+    <div id="pace-preview">
+      <div id="pace-picture"></div>
+      <div id="pace-player" class="line">
+        <button id="pace-play" title="Play or pause timing preview"><i data-icon="Play"></i></button>
+        <input type="number" min="0" id="pace-at" aria-label="Output frame">
+        <input type="range" min="0" id="pace-time" aria-label="Scrub timing preview">
+        <button id="pace-compare">Show original</button>
+      </div>
+    </div>
+  </div>
+  <div id="pace-track"><div id="pace-strip"></div><div id="pace-wave" hidden><canvas></canvas><div></div><i></i></div></div>
+  <div id="pace-actions" class="line">
+    <small id="pace-status" role="status"></small>
+    <button id="pace-download">Save proposal</button>
+    <button id="pace-cancel">Cancel</button>
+    <button id="pace-apply" class="primary">Apply timing</button>
+  </div>
+</dialog>
+<dialog id="insert-dialog" aria-labelledby="insert-title">
+  <div class="section"><strong id="insert-title">Insert from project</strong><div class="spacer"></div>
+    <button id="insert-close" title="Close"><i data-icon="X"></i></button>
+  </div>
+  <div id="insert-body">
+    <div id="insert-controls">
+      <strong id="insert-name"></strong><small id="insert-meta"></small>
+      <label>Artwork<select id="insert-choice"></select></label>
+      <small id="insert-detail"></small>
+      <div class="line"><label>Start frame<input type="number" min="0" max="65535" id="insert-start"></label>
+        <label>Timing<select id="insert-timing"><option value="seconds">Keep seconds</option><option value="frames">Keep frames</option></select></label>
+      </div>
+      <div class="line">
+        <label>Base X<input type="number" step="any" id="insert-x"></label>
+        <label>Base Y<input type="number" step="any" id="insert-y"></label>
+        <label>Scale %<input type="number" step="any" id="insert-scale"></label>
+      </div>
+      <div class="line"><button id="insert-center">Center origin</button><button id="insert-reset">Reset position</button></div>
+      <small>Drag to position the artwork. Scaling around its base origin also scales its travel.</small>
+    </div>
+    <div id="insert-preview">
+      <div id="insert-stage"></div>
+      <div class="line">
+        <input type="number" id="insert-at" aria-label="Preview frame">
+        <input type="range" id="insert-time" aria-label="Scrub insertion">
+        <label><input type="checkbox" id="insert-solo">Solo</label>
+      </div>
+    </div>
+  </div>
+  <div id="insert-actions" class="line">
+    <div><strong id="insert-result"></strong><small id="insert-status" role="status"></small></div>
+    <button id="insert-cancel">Cancel</button><button id="insert-apply" class="primary">Insert artwork</button>
+  </div>
+</dialog>
+<dialog id="recovery-dialog" aria-labelledby="recovery-title">
+  <div class="section"><strong id="recovery-title">Local recovery</strong><div class="spacer"></div>
+    <button id="recovery-close" title="Close"><i data-icon="X"></i></button>
+  </div>
+  <article id="recovery-panel">
+    <div class="line"><strong id="recovery-state">Checking storage…</strong><div class="spacer"></div>
+      <button id="recovery-toggle" disabled>Turn on</button>
+    </div>
+    <p>Keep the latest edits to this project in this browser, including embedded images and hidden layers. Only applied model edits are included.</p>
+    <p>Use Save for a permanent file. Browser data can be cleared. Other people using this profile and pages on this origin can access these copies.</p>
+    <div id="recovery-message" role="alert"></div>
+    <h3>Recovery copies</h3>
+    <small id="no-copies" hidden>No copies in this browser yet.</small>
+    <ul id="copies"></ul>
+    <small>Restore opens the project and resumes updates. Pausing keeps the last copy until you delete it.</small>
+  </article>
+</dialog>
+<dialog id="sheet-dialog" aria-labelledby="sheet-title">
+  <div class="section"><strong id="sheet-title">Contact sheet</strong><div class="spacer"></div><button id="sheet-close" title="Close"><i data-icon="X"></i></button></div>
+  <article>
+    <div class="line"><strong id="sheet-scope"></strong><div class="spacer"></div><button id="sheet-compare">Show original</button></div>
+    <label>Frames · Choose up to 12 in increasing order
+      <input id="sheet-frames" spellcheck="false" autocomplete="off" maxlength="94">
+    </label>
+    <div class="line"><button id="sheet-even">Even spacing</button><button id="sheet-keys">Keyframes</button><button id="sheet-cuts">Cuts</button></div>
+    <img alt="Contact sheet with frame numbers and elapsed time" hidden id="sheet-preview">
+    <div class="line"><small id="sheet-status" role="status"></small><div class="spacer"></div><button id="sheet-save" class="primary" disabled><i data-icon="Download"></i>Save PNG</button></div>
+  </article>
+</dialog>
+<dialog id="timing" aria-labelledby="key-title">
+  <div class="section"><strong id="key-title">Keyframe</strong><div class="spacer"></div><button id="key-close" title="Close"><i data-icon="X"></i></button></div>
+  <article>
+    <p id="key-layer"></p>
+    <div class="line range">
+      <label>Keys<select id="key-property"></select></label>
+      <label>Destination frame<input id="key-to" type="number" min="0" step="1" required></label>
+    </div>
+    <div id="key-error" role="alert"></div>
+    <small>Drag a diamond to move its keys. Shift-drag to copy.</small>
+    <div class="line">
+      <button id="key-delete"><i data-icon="Trash2"></i>Delete</button>
+      <div class="spacer"></div>
+      <button id="key-copy"><i data-icon="Copy"></i>Copy</button>
+      <button id="key-move" class="primary">Move</button>
+    </div>
+  </article>
+</dialog>
+<dialog id="sequence-dialog" aria-labelledby="sequence-title">
+  <div class="section">
+    <strong id="sequence-title">PNG sequence</strong>
+    <small id="sequence-info"></small><div class="spacer"></div>
+    <button id="sequence-close" aria-label="Close sequence"><i data-icon="X"></i></button>
+  </div>
+  <div id="sequence-body">
+    <div id="sequence-settings">
+      <label id="sequence-new">Start frame<input id="sequence-start" type="number" min="0" max="65535"></label>
+      <label>Source fps<input id="sequence-fps" type="number" min="1" max="120"></label>
+      <label>Playback<select id="sequence-mode"><option value="loop">Loop</option><option value="hold">Hold last</option><option value="bounce">Bounce</option></select></label>
+      <label>Offset<input id="sequence-offset" type="number" min="0"></label>
+      <label class="line"><input type="checkbox" id="sequence-reverse">Reverse</label>
+      <label class="line" id="sequence-extend-label"><input type="checkbox" id="sequence-extend">Extend to fit</label>
+      <small id="sequence-note"></small>
+    </div>
+    <div id="sequence-preview">
+      <div id="sequence-stage"><div id="sequence-picture"></div></div>
+      <div id="sequence-strip"></div>
+      <div class="line">
+        <button id="sequence-play" aria-label="Play or pause sequence"><i data-icon="Play"></i></button>
+        <input id="sequence-time" type="range" min="0" aria-label="Project timeline">
+        <small>Frame</small><input id="sequence-at" type="number" min="0" aria-label="Project frame">
+      </div>
+    </div>
+  </div>
+  <div id="sequence-actions" class="line">
+    <small id="sequence-status" role="status"></small>
+    <button id="sequence-cancel">Cancel</button>
+    <button id="sequence-apply" class="primary">Import sequence</button>
+  </div>
+</dialog>
+<dialog id="animation" aria-labelledby="animation-title">
+  <div class="section"><strong id="animation-title">Export animation</strong></div>
+  <div id="output-body">
+    <div id="output-preview">
+      <div id="output-stage"></div>
+      <div class="line">
+        <input type="range" id="output-time" min="0" aria-label="Preview frame">
+        <small>Frame</small><input type="number" min="0" step="1" id="output-at" aria-label="Export frame">
+      </div>
+    </div>
+    <div id="output-fields">
+      <label>Artwork<select id="output-target"></select></label>
+      <label>Format<select id="output-mode"><option value="webm">WebM video</option><option value="apng">Animated PNG</option><option value="frames">PNG sequence · ZIP</option><option value="png">PNG frame</option><option value="svg">SVG frame</option></select></label>
+      <div class="line" id="output-bounds" hidden>
+        <button id="output-loop"></button><button id="output-all">All frames</button>
+      </div>
+      <div class="line range" id="output-range">
+        <label>First frame<input id="first" type="number" min="0" step="1"></label>
+        <label>Last frame<input id="last" type="number" min="0" step="1"></label>
+        <label>Size<select id="scale"><option value="1">Full</option><option value=".5">Half</option><option value=".25">Quarter</option></select></label>
+      </div>
+      <div class="line range">
+        <label>Background<select id="output-background"><option value="transparent">Transparent</option><option value="solid">Solid</option></select></label>
+        <label id="output-sound" hidden>Sound<select id="movie-audio"><option value="on">Recording</option><option value="off">Silent</option></select></label>
+        <label id="output-proof">Preview on<select id="output-matte"><option value="checks">Checkerboard</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      </div>
+      <small id="output-note"></small>
+      <div id="export-info"></div>
+    </div>
+  </div>
+  <div class="line" id="output-actions">
+    <div><progress hidden id="progress"></progress><small id="export-status" role="status"></small></div>
+    <div class="spacer"></div><button id="cancel-export">Cancel</button>
+    <button id="render" class="primary"><i data-icon="Download"></i><span id="output-action">Export loop</span></button>
+  </div>
+</dialog>
+<dialog id="path-dialog" aria-labelledby="path-title">
+  <div class="section">
+    <strong id="path-title">Draw path</strong><small id="path-frame"></small><div class="spacer"></div>
+    <button id="path-undo" title="Undo path edit"><i data-icon="Undo2"></i></button>
+    <button id="path-redo" title="Redo path edit"><i data-icon="Redo2"></i></button>
+    <button id="path-cancel" title="Cancel"><i data-icon="X"></i></button>
+  </div>
+  <div id="path-mask-tools" class="line" hidden>
+    <button id="path-oval" title="Start an oval mask">Oval</button>
+    <button id="path-box" title="Start a rectangle mask">Rectangle</button>
+    <button id="path-custom" title="Draw a new mask">Draw</button>
+    <div class="divider"></div>
+    <button id="path-smaller" title="Scale mask down 10%">−</button>
+    <button id="path-larger" title="Scale mask up 10%">+</button>
+    <button id="path-all" title="Key every mask point here"><i data-icon="DiamondPlus"></i>Key outline</button>
+    <label><input id="path-invert" type="checkbox">Invert</label>
+    <div class="spacer"></div>
+    <button id="path-bypass">Show unmasked</button>
+    <button id="path-guides">Hide guides</button>
+  </div>
+  <div id="path-stage"></div>
+  <div class="line" id="path-time">
+    <label>Frame<input type="number" id="path-at" min="0" step="1" aria-label="Path frame"></label>
+    <button id="path-prev" title="Previous point key"><i data-icon="ChevronLeft"></i></button>
+    <div id="path-scrub">
+      <input id="path-range" aria-label="Scrub path" type="range" min="0" step="1">
+      <div id="path-marks"></div>
+    </div>
+    <button id="path-next" title="Next point key"><i data-icon="ChevronRight"></i></button>
+    <button id="path-key"><i data-icon="DiamondPlus"></i><span>Key point</span></button>
+    <select id="path-ease" aria-label="Point easing"></select>
+    <label title="Show the previous and next keyed shapes"><input id="path-ghosts" type="checkbox">Onion skin</label>
+    <button id="path-freeze" title="Keep the current shape and remove all point keys">Freeze points</button>
+  </div>
+  <div id="path-controls" class="line">
+    <select id="path-point" aria-label="Selected anchor"></select>
+    <label>X<input id="path-x" aria-label="Anchor X" type="number" step="any"></label>
+    <label>Y<input id="path-y" aria-label="Anchor Y" type="number" step="any"></label>
+    <button id="path-smooth">Smooth</button>
+    <button id="path-corner">Corner</button>
+    <button id="path-split" title="Split the segment after this anchor">Split after</button>
+    <button id="path-delete">Delete</button>
+    <div class="spacer"></div>
+    <button id="path-fit">Fit points</button>
+    <label><input type="checkbox" id="path-closed">Close path</label>
+  </div>
+  <div id="path-actions" class="line">
+    <small id="path-help" role="status"></small>
+    <button id="path-apply" class="primary">Apply path</button>
+  </div>
+</dialog>
+<dialog id="wording" aria-labelledby="word-title">
+  <div class="section"><strong id="word-title">Edit text</strong><div class="spacer"></div>
+    <button id="word-close" title="Cancel"><i data-icon="X"></i></button>
+  </div>
+  <div id="word-body">
+    <div id="word-left">
+      <small>Keep the line count in each layer. Hidden and locked layers are excluded.</small>
+      <div id="word-fields"></div>
+    </div>
+    <div id="word-right">
+      <div id="word-picture"></div>
+      <div class="line"><output id="word-time" for="word-frame"></output>
+        <input id="word-frame" type="range" aria-label="Preview frame" min="0" step="1">
+        <button id="word-compare">Show original</button>
+      </div>
+      <small id="word-check" role="status"></small>
+    </div>
+  </div>
+  <div id="word-actions" class="line">
+    <div id="word-status" role="status"></div>
+    <button id="word-download" title="Save a text-only proposal for the changed layer IDs"><i data-icon="Download"></i>Save proposal</button>
+    <button id="word-apply" class="primary">Apply edits</button>
+  </div>
+</dialog>
+<dialog id="arrange-dialog" aria-labelledby="arrange-title">
+  <div class="section">
+    <strong id="arrange-title">Arrange layers</strong><small>All frames</small>
+    <div class="spacer"></div>
+    <button id="arrange-close" title="Cancel"><i data-icon="X"></i></button>
+  </div>
+  <div id="arrange-body">
+    <div id="arrange-left">
+      <div id="arrange-options"></div>
+      <div id="arrange-fixed" hidden></div>
+      <div id="arrange-handoff">
+        <b>Layout only</b>
+        <small>The brief uses the original positions and timing. Loading a reply replaces the current offsets and scale.</small>
+        <div class="line">
+          <button id="arrange-brief"><i data-icon="Download"></i>Save brief</button>
+          <button id="arrange-load"><i data-icon="FolderOpen"></i>Load proposal</button>
+          <input id="arrange-file" type="file" accept=".json" hidden>
+        </div>
+      </div>
+    </div>
+    <div id="arrange-right">
+      <div id="arrange-canvas" tabindex="0" aria-label="Drag to offset selected layers. Arrow keys nudge the selection."></div>
+      <div class="line" id="arrange-time">
+        <label>Frame<input type="number" id="arrange-at" min="0" step="1"></label>
+        <input type="range" id="arrange-frame" aria-label="Scrub layout" min="0" step="1">
+        <button id="arrange-compare">Show original</button>
+      </div>
+      <div id="arrange-controls">
+        <label>Move X<input type="number" id="arrange-x" step="any"></label>
+        <label>Move Y<input type="number" id="arrange-y" step="any"></label>
+        <label>Scale %<input type="number" id="arrange-scale" step="any" min="0.1"></label>
+        <label>Pivot X<input type="number" id="arrange-px" step="any"></label>
+        <label>Pivot Y<input type="number" id="arrange-py" step="any"></label>
+        <button id="arrange-reset">Reset</button>
+      </div>
+      <div class="line" id="arrange-tools">
+        <small>Set pivot</small>
+        <button id="arrange-selection" title="Scale around the selection at this frame">Selection</button>
+        <button id="arrange-center" title="Scale around the canvas center">Canvas</button>
+        <div class="spacer"></div>
+        <button id="arrange-place" title="Center on the canvas at this frame">Center</button>
+        <button id="arrange-fit" title="Fit inside the canvas at this frame with a five percent margin">Fit</button>
+      </div>
+    </div>
+  </div>
+  <div class="line" id="arrange-actions">
+    <div id="arrange-status" role="status"></div>
+    <button id="arrange-download" title="Save a layout-only proposal"><i data-icon="Download"></i>Save proposal</button>
+    <button id="arrange-group" title="Keep local animation and add one shared transform"><i data-icon="Group"></i>Create group</button>
+    <button id="arrange-apply" class="primary">Apply layout</button>
+  </div>
+</dialog>
+<dialog id="exchange">
+  <div class="section"><strong>Model exchange</strong><div class="spacer"></div><button id="close" title="Close"><i data-icon="X"></i></button></div>
+  <article>
+    <p>Give your preferred model this brief and describe your edit. The brief omits PNG bytes. Genesis sends nothing automatically.</p>
+    <label>Share with model<select id="scope"><option value="one">Selected layer and canvas dimensions</option><option value="mask">Mask only · selected outline</option><option value="group">Group motion · selected group</option><option value="many">Choose layers</option><option value="timing">Timing only · choose artwork</option><option value="layout">Layout only · choose layers</option><option value="palette">Palette only · choose layers</option><option value="text">Text only · choose layers</option><option value="all">Entire document, including hidden layers</option></select></label>
+    <p id="group-scope" hidden></p>
+    <div id="share-options" hidden>
+      <div id="share-filters">
+      <div class="layer-search">
+        <i data-icon="Search"></i>
+        <input type="search" id="share-search" aria-label="Find layers to share" autocomplete="off" spellcheck="false" placeholder="Find layers" maxlength="128">
+        <label><i data-icon="ListFilter"></i><select id="share-kind" aria-label="Filter layers to share" title="Filter layers"><option value="">All layers</option></select></label>
+      </div>
+      <button class="filter-tag" id="share-chip" hidden title="Remove filter"><span></span><i data-icon="X"></i></button>
+    </div>
+      <div class="line">
+        <button id="share-all"></button><button id="share-pace" hidden>Retime selected</button><button id="share-review"></button><button id="share-none">Clear all</button>
+      </div>
+      <div id="share-layers"></div>
+      <small id="share-empty" hidden>No matches among visible, unlocked layers. Try another search.</small>
+      <small id="share-count" role="status"></small>
+      <small id="share-description"></small>
+    </div>
+    <div id="text-options" hidden>
+      <div class="line"><small id="text-count"></small><div class="spacer"></div><button id="text-all">Select all</button><button id="text-none">Clear</button></div>
+      <div id="text-layers"></div>
+      <small>Share wording, IDs, canvas size and timing. Previews show chosen text on gray. Styles, timing and line counts stay fixed.</small>
+    </div>
+    <div id="brief-heading">JSON brief <small id="brief-size"></small></div>
+    <textarea id="brief" readonly aria-label="Document brief"></textarea>
+    <div class="line"><button id="copy"><i data-icon="Copy"></i>Copy brief</button><button id="save-brief" title="Save brief as JSON" aria-label="Save brief as JSON"><i data-icon="Download"></i></button><button id="sheet-model">Contact sheet</button><div class="spacer"></div><button id="example">Try example</button></div>
+    <div class="line reply"><label for="proposal">Paste the model’s JSON reply</label>
+      <div class="spacer"></div>
+      <button id="import-reply"><i data-icon="FolderOpen"></i>Load proposal</button>
+      <input hidden type="file" id="reply-file" accept=".json">
+    </div>
+    <textarea id="proposal" placeholder='{"base":"…","ops":[…]}' spellcheck="false"></textarea>
+    <div id="error" role="alert"></div>
+    <div class="line"><small>Review before applying</small><div class="spacer"></div><button class="primary" id="preview">Preview edits</button></div>
+  </article>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

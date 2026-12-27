@@ -1,0 +1,56 @@
+{
+  "base": "2166784e5f96db216627b72b0782c4d889e8a00f6fce681aa6da06059950d477",
+  "ops": [
+    {
+      "op": "layout",
+      "ids": [
+        "strand11",
+        "glint",
+        "bead14",
+        "bead13",
+        "bead12",
+        "bead11",
+        "bead10",
+        "bead9",
+        "bead8",
+        "bead7",
+        "bead6",
+        "bead5",
+        "bead4",
+        "bead3",
+        "bead2",
+        "bead1",
+        "bead0",
+        "vein4",
+        "vein3",
+        "vein2",
+        "vein1",
+        "vein0",
+        "rim",
+        "mantle",
+        "bell",
+        "strand14",
+        "strand13",
+        "strand12",
+        "strand10",
+        "strand9",
+        "strand8",
+        "strand7",
+        "strand6",
+        "strand5",
+        "strand4",
+        "strand3",
+        "strand2",
+        "strand1",
+        "strand0"
+      ],
+      "dx": 58,
+      "dy": 6,
+      "scale": 0.82,
+      "pivot": [
+        744,
+        360
+      ]
+    }
+  ]
+}

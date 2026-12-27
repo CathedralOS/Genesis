@@ -1,0 +1,51 @@
+use trim.omg as trim;
+use {omega}/language/core/wire/wire.omg as wire;
+use {omega}/language/core/collections/slice.omg as slice;
+use {system}/console/console.omg as console;
+use {omega}/language/core/authority/process_authority.omg as io;
+
+machine roundtrip(text: @[u8], first: u64, stop: u64) -> bool8 {
+    let ok: bool8 = match |trim|::ReadTrim::decode_strict(text) {
+        |wire|::DecodeResult::Sound { value } -> {
+            mutable out: [u8; 48];
+            mutable size: u64;
+            |trim|::WriteTrim::encode(@value, @mutable out[..], @mutable size);
+            match size <= 48u64 {
+                true -> value.first == first && value.stop == stop && |slice|::bytes_equal(text, @out[0u64..size]),
+                false -> false
+            }
+        },
+        _ -> false
+    };
+    ok
+}
+
+machine rejected(text: @[u8]) -> bool8 {
+    let invalid: bool8 = match |trim|::ReadTrim::decode_strict(text) {
+        |wire|::DecodeResult::Invalid -> true,
+        _ -> false
+    };
+    invalid
+}
+
+// Print the example only if every check passes.
+machine main() reaches |io|::StandardOutput {
+    let edit: |trim|::Trim = |trim|::Trim { first: 24u64, stop: 96u64 };
+    mutable out: [u8; 12];
+    mutable size: u64 = 1u64;
+    |trim|::WriteTrim::encode(@edit, @mutable out[0u64..11u64], @mutable size);
+    let short_ok: bool8 = size == 0u64 && out[0] == 0u8;
+    |trim|::WriteTrim::encode(@edit, @mutable out[..], @mutable size);
+    let ok: bool8 = short_ok && size == 12u64 && roundtrip(@out[..], 24u64, 96u64) &&
+        roundtrip("trim 0..1\n", 0u64, 1u64) &&
+        roundtrip("trim 18446744073709551614..18446744073709551615\n", 18446744073709551614u64, 18446744073709551615u64) &&
+        rejected("trim 24..96") && rejected("trim 24..96\nextra") &&
+        rejected("trim 1..1\n") && rejected("trim 96..24\n") &&
+        rejected("trim 01..2\n") && rejected("trim 1..02\n") &&
+        rejected("trim 1..18446744073709551616\n") && rejected("trim 1...9\n") &&
+        rejected("crop 1..2\n") && rejected("trim x..2\n");
+    match ok {
+        true -> { _ = |console|::Console::write_stdout_bytes(@out[..]); },
+        false -> { _ = |console|::Console::write_stdout_bytes("failed\n"); }
+    };
+}

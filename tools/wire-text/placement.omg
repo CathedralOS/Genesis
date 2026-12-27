@@ -1,0 +1,71 @@
+use trim.omg as trim;
+use {omega}/language/core/wire/wire.omg as wire;
+use {omega}/language/core/collections/slice.omg as slice;
+
+// The text policy belongs to the temporal edge. Source duration is a runtime
+// input, so a follow edge survives source replacement without rewriting it.
+public data Placement [copy] {
+    case Follow;
+    case Hold(span: |trim|::Trim);
+    case Fixed(span: |trim|::Trim);
+}
+
+public ReadPlacement satisfies |wire|::StrictDecode<|trim|::PlainText, Placement> {
+    machine decode_strict(bytes: @[u8]) -> |wire|::DecodeResult<Placement> {
+        let held: bool8 = match bytes.length >= 5u64 {
+            true -> |slice|::bytes_equal(@bytes[0..5], "hold "),
+            false -> false
+        };
+        let parsed: |wire|::DecodeResult<Placement> = match {
+            |slice|::bytes_equal(bytes, "follow\n") -> |wire|::DecodeResult::Sound { value: Placement::Follow },
+            held && bytes.length >= 5u64 -> read_span(@bytes[5..], true),
+            _ -> read_span(bytes, false)
+        };
+        parsed
+    }
+}
+
+machine read_span(bytes: @[u8], held: bool8) -> |wire|::DecodeResult<Placement> {
+    let parsed: |wire|::DecodeResult<Placement> = match |trim|::ReadTrim::decode_strict(bytes) {
+        |wire|::DecodeResult::Sound { value } -> {
+            let placement: Placement = match held {
+                true -> Placement::Hold { span: value },
+                false -> Placement::Fixed { span: value }
+            };
+            |wire|::DecodeResult::Sound { value: placement }
+        },
+        _ -> |wire|::DecodeResult::Invalid
+    };
+    parsed
+}
+
+public WritePlacement satisfies |wire|::Encode<|trim|::PlainText, Placement> {
+    machine encode(value: @Placement, out: @mutable [u8], written: @mutable u64) {
+        let n: u64 = match $value {
+            Placement::Follow -> {
+                let ok: bool8 = |slice|::copy_range::<u8>("follow\n", out, 0u64, 0u64, 7u64);
+                match ok { true -> 7u64, false -> 0u64 }
+            },
+            Placement::Fixed { span } -> write_span(@span, out, false),
+            Placement::Hold { span } -> write_span(@span, out, true)
+        };
+        $written = n;
+    }
+}
+
+machine write_span(span: @|trim|::Trim, out: @mutable [u8], held: bool8) -> u64 {
+    mutable size: u64;
+    match {
+        !held -> |trim|::WriteTrim::encode(span, out, @mutable size),
+        out.length >= 5u64 -> |trim|::WriteTrim::encode(span, @mutable out[5..], @mutable size),
+        _ -> {}
+    };
+    let n: u64 = match held && size > 0u64 && size <= 48u64 {
+        true -> {
+            _ = |slice|::copy_range::<u8>("hold ", out, 0u64, 0u64, 5u64);
+            size + 5u64
+        },
+        false -> size
+    };
+    n
+}

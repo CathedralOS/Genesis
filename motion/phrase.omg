@@ -1,0 +1,38 @@
+// Consume 10 ms peaks. States 0..gap count quiet windows, with gap
+// meaning armed. Require three loud windows in a row for an onset.
+// Once armed, a short click does not spend the pending trigger.
+public machine advance(previous: u64, peak: u64, threshold: u64, gap: u64, reset: u64) -> u64
+requires gap <= 65535u64 {
+    let state: u64 = match reset == 1u64 {
+        true -> gap,
+        false -> previous
+    };
+    transition {
+        gap == 0u64 || threshold == 0u64 -> 0u64,
+        state >= gap && state < gap + 3u64 && peak >= threshold -> state + 1u64,
+        state >= gap && state < gap + 3u64 -> gap,
+        peak >= threshold -> 0u64,
+        state > gap -> 1u64,
+        _ -> state + 1u64
+    }
+}
+
+public machine signal(state: u64, gap: u64) -> u64
+requires gap <= 65535u64 {
+    transition {
+        state == gap + 3u64 -> 1u64,
+        _ -> 0u64
+    }
+}
+
+// Source trimming needs both edges. Signal the third loud window as
+// before, plus the first completed quiet gap since a confirmed onset.
+// The host subtracts the confirmation delay at each edge.
+public machine edge(previous: u64, state: u64, gap: u64, reset: u64) -> u64
+requires gap <= 65535u64 {
+    transition {
+        state == gap + 3u64 -> 1u64,
+        reset != 1u64 && previous < gap && state == gap -> 2u64,
+        _ -> 0u64
+    }
+}

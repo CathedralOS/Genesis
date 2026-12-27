@@ -1,0 +1,22 @@
+{
+  "base": "cc2f4a0a1ab003de1240348d3117f92ce56726f9700eb8b0eca8c5811892aaf0",
+  "ops": [
+    {
+      "op": "set",
+      "id": "title",
+      "values": {
+        "text": "NIGHT\nSHIFT",
+        "align": "right",
+        "x": 510,
+        "size": 130,
+        "lineHeight": 0.85,
+        "fill": "#ffbedf",
+        "entrance": {
+          "duration": 18,
+          "stagger": 10,
+          "rise": -50
+        }
+      }
+    }
+  ]
+}

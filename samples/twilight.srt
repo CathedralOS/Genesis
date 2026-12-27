@@ -1,0 +1,16 @@
+1
+00:00:00,500 --> 00:00:02,750
+The last ferry has gone.
+
+2
+00:00:03,000 --> 00:00:06,000
+Across the lake,
+the porch lights come on.
+
+3
+00:00:06,000 --> 00:00:07,500
+One by one.
+
+4
+00:00:08,000 --> 00:00:09,750
+Yours is still on.

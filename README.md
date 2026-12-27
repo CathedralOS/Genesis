@@ -1,3 +1,74 @@
 # Genesis
 
-A local multimedia editor for composable graphs and timelines.
+From source, run `npm ci` followed by `npm run build:editor` with Omega installed. Open `build/Genesis.html` in a current desktop Chromium browser. The standalone editor works offline. Alternatively, run `npm start` with Node 22 or newer and open http://127.0.0.1:4173. The prebuilt package requires no installation.
+
+## One file
+
+Drop a file, use **Open file**, or paste an image. **New image** creates a transparent canvas. A single document has no project sidebar.
+
+- **Image** opens a canvas. Paint, erase to transparency, restore from the original and change brush size or color. B and E switch between paint and erase. Save a PNG copy.
+- **Audio** opens a waveform. Drag to select an interval, press Space to audition, trim to the selection, adjust gain and fades, and save a stereo WAV copy.
+- **Video** opens a timeline. Seek on the ruler, move clips, drag either edge to trim, split at the playhead, or add more media. Save a WebM copy.
+
+Ctrl Z and Ctrl Shift Z undo and redo. **Save copy** downloads a rendered file. **Save as project** downloads the editable document with its sources and opens project tools. The editor never overwrites an imported original.
+
+## Projects
+
+Start with **New project**, open multiple files together, or reopen a Genesis ZIP. Unpacked projects can be opened with **Open project folder**. The standalone page holds edits in memory until you download a ZIP with **Save project**. Use the folder workflow for larger projects.
+
+The graph shows dependencies. Each operation has a named output that can be reused in other graphs or placed on a timeline. A timeline owns its tracks and placements and produces an output just like any other source. The UI and renderer use the same references.
+
+1. Double-click a source to edit it. Escape returns to the graph. Click a tab to return to an editor.
+2. With an image selected, choose **Create timeline**. Drop a voice recording onto that timeline. The first audio clip starts at the beginning of A1. Each subsequent import appends on its own track.
+3. Choose **Operation**, set up a color grade, then **Create timeline** again. The outer timeline now plays the graded inner timeline, including its sound.
+4. Fork the grade and change its settings. Drag its output onto a clip input in the graph to switch just that use. Drag to empty space to extend the graph. Drag onto a timeline node to append a clip.
+5. Choose **Focus connections** to see direct inputs and consumers. Timelines with more than six clips group repeated references in the overview. Focus exposes individual placements in pages, starting at the selected clip when entered from an editor.
+
+Drag a source from the sidebar onto a track, or use **Add clip** for exact placement. **Fit timeline** scales the view. V1–V9 are picture layers. A1–A9 carry sound. A video on a picture track includes its decodable audio. The clip level scales opacity and volume together. Insert an operation with the graph button beside **Edit source** to affect just that clip. Forking a timeline copies its placements and shares their referenced sources.
+
+**Follow** uses the full source duration. **Hold** keeps the requested duration, holds the final picture and pads exhausted audio with silence. **Fixed** blocks movie export if the input becomes too short. Positions are absolute. Changing a follow clip can leave gaps or overlaps. Later placements on the same track draw on top, and overlapping sound mixes.
+
+## External editing
+
+A V3 project is a UTF-8 `.genesis` manifest with flat media files beside it. [Manifest reference](workbench/README.md) documents the records and validation. No generator or model service is required.
+
+```sh
+node studio/cli.js new project.genesis "First film"
+node studio/cli.js serve project.genesis
+```
+
+The live editor polls for external edits while clean. **Save project** commits changes to disk with a revision check. If another writer saved first, download a backup ZIP before reloading. A worker can edit a separate candidate manifest and preview its effects before committing.
+
+```sh
+node studio/cli.js inspect project.genesis
+node studio/cli.js plan project.genesis candidate.txt
+node studio/cli.js apply project.genesis REVISION candidate.txt
+```
+
+Use the revision printed by plan. Put new media beside the project under fresh filenames before applying. The plan lists typed outputs, duration changes, placement rules and conflicts. Replacing file bytes in place does not trigger the project watcher.
+
+## Build and test
+
+The editor-only build is independent of all sample media and codecs. The complete build below also prepares the legacy editors and tests. It requires FFmpeg with libvpx and Flite, ImageMagick with the `convert` command, and a POSIX shell. Run `npm run build:native` before the full build to use Prism for PNG encoding and the native tests. With a local snapshot, set `PRISM_ROOT` to the pinned omega-prism source tree.
+
+`npm run fixtures` renders the character and landscape studies from vector source, synthesizes the dialogue, encodes camera moves, and builds small JPEG decoder inputs. Resvg renders the vectors. The Omega Prism worker encodes PNG when present. Otherwise Resvg encodes PNG. FFmpeg makes JPEG, WAV and VP8 files. Generated media stays under ignored `build/` directories. The legacy Pelagia document is regenerated from its sample script.
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:workbench
+npm run test:studio
+```
+
+The build uses Omega on PATH or in `OMEGA`, with the matching `OMEGA_LIBRARY_ROOT`. The supplied build used the local Omega checkout at `41cdcaa22fb` with local patches. If the compiled modules are present under `build/clock` and `build/animation`, use `npm run bundle` to rebuild just the browser editors. The browser tests use Chromium, FFmpeg, FFprobe and unzip. Set `CHROMIUM` for a different executable path.
+
+The V3 model and editors use JavaScript, Canvas and Web Audio. The [Omega Wire codec](tools/wire-text/placement.omg) and [Omega clock](tools/wire-text/main.omg) validate and resolve placement rules in WebAssembly. The outer text manifest has a [custom parser](workbench/model.js).
+
+## Current limits
+
+- Supported formats depend on browser codecs. Try PNG, JPEG, WebP, WAV, MP3, FLAC, Ogg, M4A, MP4 or WebM. Video opens without sound if Web Audio cannot decode its audio track.
+- The paint tools cover simple raster edits. Effects include color grade, blur, composite, gain and mix. Model generation, a plug-in host, general layer painting and V2 generation receipts are outside this build.
+- New projects use 24 fps. Images and timelines are limited to 8192 pixels per side and 32 megapixels. The manifest is limited to 8 MB and 60,000 lines. Project ZIPs are uncompressed ZIP32 archives read into memory.
+- WebM export requires WebCodecs VP8 and, for sound, Opus. Video packets are limited to 256 MiB. Offline sound mixes are limited to about 11 minutes. Long timeline navigation has separate limits from export. Use short sections for rendering.
+- Earlier files remain accessible with the [V1/V2 library](studio/LIBRARY.md) and [Layers](LAYERS.md). A V1/V2 manifest passed to the live server opens the legacy library editor. There is no automatic migration.

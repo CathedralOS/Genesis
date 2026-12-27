@@ -1,0 +1,21 @@
+// Each row starts relative to the layer's first visible frame. Subtract
+// elapsed time in stages so the final 16-bit frame never wraps.
+public machine arrival(frame: u64, first: u64, row: u64, stagger: u64, duration: u64) -> u64
+requires frame <= 65535u64 && first <= 65535u64 && row <= 65535u64 && stagger <= 65535u64 {
+    let delay: u64 = row * stagger;
+    transition {
+        frame <= first -> 0u64,
+        frame - first <= delay -> 0u64,
+        duration == 0u64 || frame - first - delay >= duration -> 65535u64,
+        _ -> ease(((frame - first - delay) * 65535u64) / duration)
+    }
+}
+
+// Cubic ease-out. Retain subpixel motion at the end of a rise.
+machine ease(t: u64) -> u64 {
+    let rest: u64 = match t <= 65535u64 {
+        true -> 65535u64 - t,
+        false -> 0u64
+    };
+    65535u64 - (rest * rest * rest + 4294836224u64) / 4294836225u64
+}

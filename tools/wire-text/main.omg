@@ -1,0 +1,85 @@
+// Fixed-size envelopes batch placement requests over the in-memory WASI streams.
+// The project on disk contains the Wire text, never these transport headers.
+use trim.omg as trim;
+use placement.omg as rule;
+use {omega}/language/core/wire/wire.omg as wire;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+use {system}/console/console.omg as console;
+use {system}/filesystem/filesystem.omg as fs;
+use {omega}/language/core/authority/process_authority.omg as io;
+
+machine main() terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    mutable buf: [u8; 54];
+    blocks? read(@mutable buf, 0u64);
+}
+
+machine read(buf: @mutable [u8; 54], pos: u64)
+requires pos < 54u64
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    let result_io: |fs|::IoResult = blocks? |console|::Console::read_stdin_bytes(@mutable buf[pos..]);
+    let n: u64 = match result_io {
+        |fs|::IoResult::Ok { count } -> count,
+        _ -> 0u64
+    };
+    transition {
+        n == 54u64 - pos -> blocks? resolve(buf),
+        n > 0u64 && n < 54u64 - pos -> blocks? read(buf, pos + n),
+        _ -> {}
+    }
+}
+
+machine put(out: @mutable [u8], n: u64) requires out.length >= 4u64 {
+    out[0] = |cv|::narrow_u64_to_u8_wrapping(n);
+    out[1] = |cv|::narrow_u64_to_u8_wrapping(n >> 8u64);
+    out[2] = |cv|::narrow_u64_to_u8_wrapping(n >> 16u64);
+    out[3] = |cv|::narrow_u64_to_u8_wrapping(n >> 24u64);
+}
+
+machine resolve(buf: @mutable [u8; 54])
+terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    let frames: u64 = (buf[0] as u64) + 256u64 * (buf[1] as u64) +
+        65536u64 * (buf[2] as u64) + 16777216u64 * (buf[3] as u64);
+    let limit: u64 = 5u64 + (buf[4] as u64);
+    let decoded: |wire|::DecodeResult<|rule|::Placement> = match limit <= 54u64 {
+        true -> |rule|::ReadPlacement::decode_strict(@buf[5..limit]),
+        false -> |wire|::DecodeResult::Invalid
+    };
+    mutable reply: [u8; 58];
+    match decoded {
+        |wire|::DecodeResult::Sound { value } -> place(value, frames, @mutable reply),
+        _ -> {}
+    };
+    let sent: |fs|::IoResult = |console|::Console::write_stdout_bytes(@reply[..]);
+    transition sent {
+        |fs|::IoResult::Ok { count } -> blocks? read(buf, 0u64),
+        _ -> {}
+    }
+}
+
+machine place(value: |rule|::Placement, frames: u64, reply: @mutable [u8; 58]) {
+    let interval: |trim|::Trim = match value {
+        |rule|::Placement::Follow -> |trim|::Trim { first: 0u64, stop: frames },
+        |rule|::Placement::Hold { span } -> span,
+        |rule|::Placement::Fixed { span } -> span
+    };
+    let held: bool8 = match value {
+        |rule|::Placement::Hold { span } -> true,
+        _ -> false
+    };
+    mutable size: u64;
+    match interval.first < interval.stop && interval.stop <= 4294967295u64 && frames > 0u64 {
+        true -> {
+            put(@mutable reply[0..4], interval.first);
+            put(@mutable reply[4..8], interval.stop - interval.first);
+            // 1 = fits, 2 = freeze the tail, 3 = explicit trim conflict.
+            reply[8] = match {
+                interval.stop <= frames -> 1u8,
+                held && interval.first < frames -> 2u8,
+                _ -> 3u8
+            };
+            |rule|::WritePlacement::encode(@value, @mutable reply[10..], @mutable size);
+            reply[9] = |cv|::narrow_u64_to_u8_wrapping(size);
+        },
+        false -> {}
+    };
+}

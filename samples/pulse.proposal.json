@@ -1,0 +1,11 @@
+{
+  "base": "976a03e717fa1b4cde7ca8d9aa7bbfbfcb392f3aa37493a919eedac0e7014c01",
+  "ops": [
+    {"op":"set","id":"sun","values":{"fill":"#434bea"}},
+    {"op":"retime","id":"sun","property":"scale","from":90,"to":45},
+    {"op":"key","id":"sun","property":"scale","frame":45,"value":0.62,"ease":"ease-out"},
+    {"op":"retime","id":"sun","property":"scale","from":45,"to":135,"copy":true},
+    {"op":"key","id":"sun","property":"scale","frame":90,"value":1,"ease":"ease-in"},
+    {"op":"key","id":"sun","property":"scale","frame":0,"value":1,"ease":"ease-in"}
+  ]
+}
