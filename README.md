@@ -1,6 +1,6 @@
 # Genesis
 
-[Download the portable editor](https://github.com/CathedralOS/Genesis/archive/refs/tags/portable-preview-1.zip) while signed into GitHub with repository access. Extract the ZIP and open **Genesis.html** in Chrome or Edge. If your browser blocks local HTML, run `python3 Start.py` inside the extracted folder (`py Start.py` on Windows). This starts a local server on a random loopback port and opens the editor. Keep the terminal open until you save.
+[Download the portable editor](https://github.com/CathedralOS/Genesis/archive/refs/tags/portable-preview-2.zip) while signed into GitHub with repository access. Extract the ZIP and open **Genesis.html** in Chrome or Edge. If your browser blocks local HTML, run `python3 Start.py` inside the extracted folder (`py Start.py` on Windows). This starts a local server on a random loopback port and opens the editor. Keep the terminal open until you save.
 
 Choose **Open example · Observatory** to edit a ten-second sequence. Click **First contact** to see the title, stills and audio, or **Project graph** to inspect the two grades of the shared scene.
 
@@ -75,6 +75,8 @@ Use the revision printed by plan. Put new media beside the project under fresh f
 
 ## Build and test
 
+The optional legacy Prism codec workers currently need the [older toolchain](docs/omega-git.md). The pinned Prism WAV source uses transition blocks rejected by Omega #29293. The V3 editor and its native engine build independently of those workers.
+
 To test [Omega Git package resolution](docs/omega-git.md) against a local Prism snapshot, run `PRISM_ROOT=/path/to/omega-prism npm run build:git-local -- --combined`. This checks all five package trees, builds both workers, disconnects the test remote and rebuilds offline.
 
 Run `npm run build:portable` to package the editor, generated example and Python launcher into `build/Genesis.zip`. It uses the editor and example prerequisites above. With Chromium and Python 3 installed, run `npm run test:portable` to exercise the actual ZIP offline.
@@ -107,7 +109,7 @@ npm run test:engine-native
 
 The frame command prints active picture inputs with their source frames and the audio ranges that intersect that frame. The CLI defaults to the embedded engine's WASI target. The native option runs the graph and media engine as a subprocess. Both paths use the WASI placement codec.
 
-JavaScript hosts the DOM, undo history, the [outer text format](workbench/model.js), revision tracking, media handles and file I/O. Canvas supplies glyphs, paths, image scaling and display. The browser provides decoding, playback, audio mixing and video encoding. There is no native window or GPU backend. CPU filters and full frame transfers can make large previews slow.
+JavaScript hosts the DOM, undo history, the [outer text format](workbench/model.js), revision tracking, media handles and file I/O. Omega rasterizes committed strokes and generates edit masks. Canvas supplies glyphs, pointer feedback, image scaling and display. The browser provides decoding, playback, audio mixing and video encoding. There is no native window or GPU backend. CPU filters and full frame transfers can make large previews slow.
 
 ## Current limits
 

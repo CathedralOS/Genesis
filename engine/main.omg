@@ -1,3 +1,4 @@
+use paint.omg as paint;
 use edit.omg as edit;
 use sound.omg as sound;
 use blur.omg as blur;
@@ -41,6 +42,7 @@ machine dispatch(data: @mutable [u8]) terminates? {
         op == 3u64 || op == 4u64 -> |pixels|::apply(data),
         op == 5u64 -> |blur|::apply(data),
         op == 6u64 -> |sound|::plan(data),
+        op == 12u64 || op == 13u64 -> |paint|::apply(data),
         op >= 7u64 && op <= 11u64 -> |edit|::apply(data),
         _ -> |word|::put(data,0u64,11u64)
     }

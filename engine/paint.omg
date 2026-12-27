@@ -1,0 +1,251 @@
+// Rasterize round segments into a per-stroke coverage mask. Each touched
+// pixel enters the queue once, even when the pointer doubles back. Paint,
+// erase and restore therefore apply the edge coverage only once per stroke.
+use words.omg as word;
+use pixels.omg as pixels;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+
+machine square(a: u64, b: u64) -> u64
+requires a <= 16384u64 && b <= 16384u64
+ensures result <= 268435456u64 {
+    let d: u64 = match a > b { true -> a-b, false -> b-a };
+    d*d
+}
+
+// Distances in half pixels. Project onto the segment, clamping to either
+// endpoint. The degenerate segment is a dab with the same round cap.
+machine distance(a: u64, b: u64, length: u64) -> u64
+requires a <= 536870912u64 && b <= 536870912u64 && length <= 536870912u64 {
+    let dot: u64 = match a+length > b { true -> a+length-b, false -> 0u64 };
+    let along: u64 = match length > 0u64 { true -> dot*dot/(4u64*length), false -> 0u64 };
+    transition {
+        dot == 0u64 -> a,
+        dot >= 2u64*length -> b,
+        along < a -> a-along,
+        _ -> 0u64
+    }
+}
+
+machine coverage(d: u64, radius: u64) -> u64
+requires radius > 0u64 && radius <= 1000u64
+ensures result <= 255u64 {
+    let inner: u64 = (radius-1u64)*(radius-1u64);
+    let outer: u64 = (radius+1u64)*(radius+1u64);
+    let value: u64 = match d < outer {
+        true -> ((outer-d)*255u64+2u64*radius)/(4u64*radius),
+        false -> 0u64
+    };
+    transition d <= inner || value > 255u64 {
+        true -> 255u64,
+        false -> value
+    }
+}
+
+machine touch(data: @mutable [u8], total: u64, count: u64, index: u64, amount: u64) -> u64
+requires total <= 33554432u64 && index <= 67108864u64 && amount <= 255u64 {
+    let mask: u64 = 16u64+12u64*total+index;
+    let add: bool8 = match index < total && mask < data.length && amount > (data[mask] as u64) {
+        true -> {
+            let fresh: bool8 = data[mask] == 0u8;
+            data[mask] = |cv|::narrow_u64_to_u8_wrapping(amount);
+            fresh
+        },
+        false -> false
+    };
+    match add && count < total {
+        true -> |word|::put(data, 16u64+8u64*total+4u64*count,index),
+        false -> {}
+    };
+    transition add && count < total {
+        true -> count+1u64,
+        false -> count
+    }
+}
+
+machine scan(data: @mutable [u8], w: u64, total: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64, length: u64, right: u64, x: u64, y: u64) -> u64
+requires w <= 8192u64 && total <= 33554432u64 && radius > 0u64 && radius <= 1000u64
+    && ax <= 16384u64 && ay <= 16384u64 && bx <= 16384u64 && by <= 16384u64 && length <= 536870912u64
+    && x < 8192u64 && y < 8192u64 && right <= 8192u64
+terminates? {
+    let a: u64 = square(x*2u64+1u64,ax)+square(y*2u64+1u64,ay);
+    let b: u64 = square(x*2u64+1u64,bx)+square(y*2u64+1u64,by);
+    let d: u64 = distance(a,b,length);
+    let amount: u64 = coverage(d,radius);
+    let next: u64 = touch(data,total,count,y*w+x,amount);
+    transition {
+        x+1u64 < right -> scan(data,w,total,next,radius,ax,ay,bx,by,length,right,x+1u64,y),
+        _ -> next
+    }
+}
+
+machine low(a: u64, b: u64, margin: u64) -> u64 {
+    let start: u64 = match a < b { true -> a, false -> b };
+    transition start > margin { true -> start-margin, false -> 0u64 }
+}
+
+machine high(a: u64, b: u64, margin: u64, limit: u64) -> u64
+requires a <= 8192u64 && b <= 8192u64 && margin <= 1000u64 && limit <= 8192u64
+ensures result <= 8192u64 {
+    let end: u64 = match a > b { true -> a+margin, false -> b+margin };
+    transition end > limit { true -> limit, false -> end }
+}
+
+// Only scan the horizontal interval within a brush radius of this row.
+// Project the top and bottom of the band onto the original segment.
+machine project(ax: u64, ay: u64, bx: u64, by: u64, y: u64) -> u64
+requires ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64 && ay <= by
+ensures result <= 8192u64 {
+    let v: u64 = match {
+        y <= ay -> ax,
+        y >= by -> bx,
+        _ -> (ax*(by-y)+bx*(y-ay))/(by-ay)
+    };
+    transition v <= 8192u64 { true -> v, false -> 8192u64 }
+}
+
+machine rows(data: @mutable [u8], w: u64, total: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64, length: u64, y: u64, bottom: u64) -> u64
+requires w <= 8192u64 && total <= 33554432u64 && radius > 0u64 && radius <= 1000u64
+    && ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64 && ay <= by && length <= 536870912u64
+    && y < 8192u64 && bottom <= 8192u64
+terminates? {
+    let margin: u64 = (radius+1u64)/2u64;
+    let top: u64 = low(y,y,margin);
+    let a: u64 = project(ax,ay,bx,by,top);
+    let b: u64 = match ay == by { true -> bx, false -> project(ax,ay,bx,by,y+margin+1u64) };
+    let left: u64 = low(a,b,margin);
+    let right: u64 = high(a,b,margin+1u64,w);
+    let next: u64 = match left < right {
+        true -> scan(data,w,total,count,radius,ax*2u64,ay*2u64,bx*2u64,by*2u64,length,right,left,y),
+        false -> count
+    };
+    transition y+1u64 < bottom {
+        true -> rows(data,w,total,next,radius,ax,ay,bx,by,length,y+1u64,bottom),
+        false -> next
+    }
+}
+
+machine segment(data: @mutable [u8], w: u64, h: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64) -> u64
+requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && radius > 0u64 && radius <= 1000u64
+    && ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64
+terminates? {
+    let margin: u64 = (radius+1u64)/2u64;
+    let top: u64 = low(ay,by,margin);
+    let bottom: u64 = high(ay,by,margin,h);
+    let length: u64 = square(ax*2u64,bx*2u64)+square(ay*2u64,by*2u64);
+    transition {
+        top >= bottom -> count,
+        ay <= by -> rows(data,w,w*h,count,radius,ax,ay,bx,by,length,top,bottom),
+        _ -> rows(data,w,w*h,count,radius,bx,by,ax,ay,length,top,bottom)
+    }
+}
+
+machine commit(data: @mutable [u8], total: u64, count: u64, mode: u64, color: u64)
+requires total <= 33554432u64 && count <= total && color <= 536870912u64
+terminates? {
+    transition count > 0u64 {
+        false -> {},
+        true -> paint(data,total,count-1u64,mode,color)
+    }
+}
+
+machine apply_pixel(data: @mutable [u8], dst: u64, src: u64, mode: u64, amount: u64)
+requires dst <= 536870912u64 && src <= 536870912u64 && dst+3u64 < data.length && src+3u64 < data.length && amount <= 255u64 {
+    let back: u64 = (data[dst+3u64] as u64)*(255u64-amount);
+    let front: u64 = match mode == 1u64 { true -> 0u64, false -> (data[src+3u64] as u64)*amount };
+    data[dst] = |pixels|::over(data[dst],data[src],back,front);
+    data[dst+1u64] = |pixels|::over(data[dst+1u64],data[src+1u64],back,front);
+    data[dst+2u64] = |pixels|::over(data[dst+2u64],data[src+2u64],back,front);
+    data[dst+3u64] = |cv|::narrow_u64_to_u8_wrapping((back+front+127u64)/255u64);
+}
+
+machine paint(data: @mutable [u8], total: u64, remaining: u64, mode: u64, color: u64)
+requires total <= 33554432u64 && remaining <= total && color <= 536870912u64
+terminates? {
+    let index: u64 = |word|::get(@data[..], 16u64+8u64*total+4u64*remaining);
+    let mask: u64 = 16u64+12u64*total+index;
+    let dst: u64 = 16u64+4u64*index;
+    let src: u64 = match mode == 0u64 { true -> color, false -> dst+4u64*total };
+    match index < total && dst <= 536870912u64 && src <= 536870912u64 && mask < data.length && src+3u64 < data.length && dst+3u64 < data.length {
+        true -> {
+            apply_pixel(data,dst,src,mode,data[mask] as u64);
+            data[mask] = 0u8;
+        },
+        false -> {}
+    };
+    transition { _ -> commit(data,total,remaining,mode,color) }
+}
+
+machine trace(data: @mutable [u8], w: u64, h: u64, count: u64, radius: u64, pos: u64, stop: u64) -> u64
+requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && radius > 0u64 && radius <= 1000u64 && pos <= 536870912u64 && stop <= 536870912u64
+terminates? {
+    let end: u64 = match pos+8u64 < stop { true -> pos+8u64, false -> pos };
+    let ax: u64 = |word|::get(@data[..], pos);
+    let ay: u64 = |word|::get(@data[..], pos+4u64);
+    let bx: u64 = |word|::get(@data[..], end);
+    let by: u64 = |word|::get(@data[..], end+4u64);
+    let next: u64 = match ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64 {
+        true -> segment(data,w,h,count,radius,ax,ay,bx,by),
+        false -> 33554433u64
+    };
+    transition next <= w*h && pos+16u64 < stop {
+        true -> trace(data,w,h,next,radius,pos+8u64,stop),
+        false -> next
+    }
+}
+
+machine strokes(data: @mutable [u8], w: u64, h: u64, pos: u64)
+requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && pos <= 536870912u64
+terminates? {
+    let stop: u64 = pos + |word|::get(@data[..], pos);
+    let mode: u64 = |word|::get(@data[..], pos+4u64);
+    let radius: u64 = |word|::get(@data[..], pos+12u64);
+    let ok: bool8 = match pos <= 536870880u64 && stop >= pos+24u64 && (stop-pos)%8u64 == 0u64 && stop <= data.length && stop <= 536870912u64 && mode <= 2u64 && radius > 0u64 && radius <= 1000u64 {
+        true -> {
+            let count: u64 = trace(data,w,h,0u64,radius,pos+16u64,stop);
+            match count <= w*h {
+                true -> commit(data,w*h,count,mode,pos+8u64),
+                false -> {}
+            };
+            count <= w*h
+        },
+        false -> false
+    };
+    transition {
+        pos == data.length -> |word|::put(data, 0u64,0u64),
+        ok && stop <= 536870912u64 -> strokes(data,w,h,stop),
+        _ -> |word|::put(data, 0u64,11u64)
+    }
+}
+
+machine mask(data: @mutable [u8], pos: u64, holes: bool8, white: bool8)
+requires pos <= 536870916u64
+terminates? {
+    transition {
+        pos+3u64 < data.length && pos <= 536870912u64 -> inverse(data,pos,holes,white),
+        !holes && !white -> mask(data,16u64,false,true),
+        _ -> |word|::put(data, 0u64,0u64)
+    }
+}
+
+machine inverse(data: @mutable [u8], pos: u64, holes: bool8, white: bool8)
+requires pos <= 536870912u64 && pos+3u64 < data.length
+terminates? {
+    let v: u8 = match white { true -> 255u8, false -> 255u8-data[pos+3u64] };
+    data[pos] = v;
+    data[pos+1u64] = v;
+    data[pos+2u64] = v;
+    data[pos+3u64] = 255u8;
+    transition { _ -> mask(data,pos+4u64,holes || v > 0u8,white) }
+}
+
+public machine apply(data: @mutable [u8]) terminates? {
+    let op: u64 = |word|::get(@data[..], 0u64);
+    let w: u64 = |word|::get(@data[..], 4u64);
+    let h: u64 = |word|::get(@data[..], 8u64);
+    let start: u64 = |word|::get(@data[..], 12u64);
+    transition {
+        op == 12u64 && data.length >= 16u64 && data.length%4u64 == 0u64 -> mask(data,16u64,false,false),
+        w > 0u64 && h > 0u64 && w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && start >= 16u64+13u64*w*h && start <= 536870912u64 -> strokes(data,w,h,start),
+        _ -> |word|::put(data, 0u64,11u64)
+    }
+}

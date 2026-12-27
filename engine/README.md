@@ -17,6 +17,8 @@ The adapter in [core.js](../workbench/core.js) constructs a little-endian u32 by
 | 7 | Split a clip at a playhead frame |
 | 8 | Trim an audio source by offsets in milliseconds |
 | 9–11 | Move, trim left or trim right by a signed distance in frames |
+| 12 | Make an inverse-alpha grayscale edit mask, requesting the full image when opaque |
+| 13 | Rasterize brush, erase and restore strokes in order |
 
 Raster operations start with four words including the opcode. Clip commands use six words for operation, position, source start, length, point or distance and a negative flag. Split writes the second source start and length over the last two fields. Audio trim takes source start, source end, selection start and selection end with a padding word.
 
@@ -35,3 +37,9 @@ The queues follow the edge table. Status 10 asks the adapter for more space. On 
 
 - A picture row contains node, local frame, incoming edge and a half-open child range. Evaluate descendants before parents, preserving child order within a composition.
 - An audio row contains node, gain in millionths and three u64 tick counts for destination time, source time and duration. One frame equals 48,000 ticks and one 48 kHz sample equals fps ticks. Held tails stop at source exhaustion.
+
+## Brush requests
+
+The header contains opcode 13, width, height and the byte offset of the first stroke. The host sends two copies of the original straight RGBA8 image. The first is the working plane and the second supplies restore pixels. Reserve five zeroed bytes per pixel after the two planes, then align to four bytes. The engine uses that space for a u32 queue of touched pixel indices and a coverage byte per pixel.
+
+Each stroke stores a byte length including the header, mode (0 paint, 1 erase, 2 restore), four RGBA bytes, diameter in pixels and one or more u32 coordinate pairs. The rasterizer computes distance from pixel centers to round-capped line segments. It combines coverage with a maximum across the path before applying the stroke. A retraced path cannot erase an antialiased edge twice. A separate stroke can.

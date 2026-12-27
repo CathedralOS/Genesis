@@ -3,7 +3,7 @@ import {files} from '../studio/storage.js'
 import {drawTitle} from './titles.js'
 import {writeWave} from './wave.js'
 import {buffer,mixWindow} from '../studio/audio.js'
-import {picturePlan,pixels} from './core.js'
+import {picturePlan,pixels,paint} from './core.js'
 import {sounds,level} from './sound.js'
 import {audible} from './model.js'
 
@@ -12,7 +12,8 @@ export function canvas(w,h){
   c.width=w;c.height=h
   return c
 }
-export function stroke(ctx,s,base){
+// Transient pointer feedback only. Omega renders the saved path.
+export function stroke(ctx,s){
   ctx.save()
   ctx.lineCap=ctx.lineJoin='round'
   ctx.lineWidth=s.width
@@ -23,18 +24,9 @@ export function stroke(ctx,s,base){
   ctx.moveTo(x,y);ctx.lineTo(x+.001,y)
   for(let i=2;i<s.points.length;i+=2) ctx.lineTo(s.points[i],s.points[i+1])
   ctx.stroke()
-  if(s.mode==='restore'&&base){
-    ctx.globalCompositeOperation='destination-over'
-    // Only restore the brushed area, preserving previously erased regions.
-    const mask=canvas(ctx.canvas.width,ctx.canvas.height),m=mask.getContext('2d')
-    m.setTransform(ctx.getTransform());stroke(m,{...s,mode:'brush'},null)
-    m.resetTransform();m.globalCompositeOperation='source-in'
-    m.drawImage(base,0,0,mask.width,mask.height)
-    ctx.save();ctx.resetTransform();ctx.drawImage(mask,0,0);ctx.restore()
-  }
   ctx.restore()
 }
-// Canvas supplies the decoder, font and path rasterizers and a display
+// Canvas supplies the decoder, font rasterizer and a display
 // surface. Omega chooses the active inputs, blend order and source frames.
 function layer(canvas,source,placement){
   const {width:w,height:h}=canvas
@@ -96,9 +88,9 @@ export function renderer(p){
         const img=n.file?await view.source(n,time,p.fps):null
         if(img)ctx.drawImage(img,0,0,w,h)
         if(n.strokes?.length){
-          ctx.save();ctx.scale(w/n.w,h/n.h)
-          for(const s of n.strokes) stroke(ctx,s,img)
-          ctx.restore()
+          const image=ctx.getImageData(0,0,w,h)
+          paint(image.data,w,h,n.strokes,n.w,n.h)
+          ctx.putImageData(image,0,0)
         }
       }
       job.image=out
