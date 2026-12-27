@@ -1,7 +1,7 @@
 // Flat records are addressed in bytes. See engine/README.md for the layout.
 // The graph owns its DFS cursor and parent link. Resolution does not consume
 // call stack proportional to the number of nodes or placements.
-use words.omg as word;
+use {genesis_image}/words.omg as word;
 
 machine fail(data: @mutable [u8], code: u64, node: u64) {
     |word|::put(data, 0u64, code);

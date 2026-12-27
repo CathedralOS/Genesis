@@ -1,0 +1,110 @@
+// One source per window. The original is opened only for reading. Each export
+// uses exclusive creation, even if two windows are exporting the same image.
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+use {system}/arguments/arguments.omg as args;
+use {system}/filesystem/filesystem.omg as fs;
+use {system}/filesystem/filesystem_host.omg as paths;
+use {omega}/language/core/collections/byte_observation.omg as bytes;
+use {omega}/language/core/authority/filesystem_authority.omg as auth;
+use {omega}/language/core/authority/process_authority.omg as streams;
+
+public machine argument(index: u64, into: @mutable [u8]) -> u64
+reaches |streams|::ProcessArguments {
+    let n: u64 = match |args|::ProcessArgumentReader::read_argument(index,into) {
+        |args|::ArgumentRead::Ok { length } -> length,
+        _ -> 0u64
+    };
+    n
+}
+
+public machine size(path: @[u8]) -> u64 blocks?
+reaches |auth|::FilesystemMetadataQuery {
+    let n: u64 = match |bytes|::no_nul(path) {
+        true -> match blocks? |fs|::Filesystem::metadata_path(path as + |paths|::Path) {
+            |fs|::MetadataResult::Ok { meta } -> |cv|::narrow_i64_to_u64_saturating(meta.length),
+            _ -> 0u64
+        },
+        false -> 0u64
+    };
+    n
+}
+
+public machine load(path: @[u8], dst: @mutable [u8], n: u64) -> bool8
+blocks? reaches |auth|::FilesystemContentRead + |auth|::FilesystemContentWrite + |auth|::FilesystemMetadataMutation + |auth|::FilesystemNamespaceMutation {
+    let ok: bool8 = match n > 0u64 && n <= dst.length && |bytes|::no_nul(path) {
+        true -> match blocks? |fs|::Filesystem::read_all(path as + |paths|::Path,dst,n) {
+            |fs|::IoResult::Ok { count } -> count == n,
+            _ -> false
+        },
+        false -> false
+    };
+    ok
+}
+
+machine write(file: |fs|::File, bytes: @[u8]) -> bool8
+blocks? terminates? reaches |auth|::FilesystemContentWrite {
+    let n: u64 = match blocks? |fs|::Filesystem::write(file,bytes) {
+        |fs|::IoResult::Ok { count } -> count,
+        _ -> 0u64
+    };
+    transition {
+        n == bytes.length -> true,
+        n > 0u64 && n < bytes.length -> blocks? write(file,@bytes[n..]),
+        _ -> false
+    }
+}
+
+machine create(path: @[u8], payload: @[u8]) -> i32
+blocks? terminates? reaches |auth|::FilesystemContentRead + |auth|::FilesystemContentWrite + |auth|::FilesystemMetadataMutation + |auth|::FilesystemNamespaceMutation {
+    let code: i32 = match |bytes|::no_nul(path) {
+        false -> -1,
+        true -> match blocks? |fs|::Filesystem::create_new(path as + |paths|::Path) {
+            |fs|::OpenResult::Ok { file } -> {
+                let sent: bool8 = blocks? write(file,payload);
+                let closed: bool8 = match blocks? |fs|::Filesystem::close(file) {
+                    |fs|::UnitResult::Ok -> true, _ -> false
+                };
+                match sent && closed { true -> 1, false -> -1 }
+            },
+            |fs|::OpenResult::Error { kind } -> match kind {
+                |fs|::ErrorKind::AlreadyExists -> 0, _ -> -1
+            }
+        }
+    };
+    code
+}
+
+machine copy(dst: @mutable [u8], src: @[u8], i: u64) terminates? {
+    match i < dst.length && i < src.length {
+        true -> { dst[i] = src[i]; }, false -> {}
+    };
+    transition { i < dst.length && i < src.length -> copy(dst,src,i+1u64), _ -> {} }
+}
+
+// Keep the name for the status bar. The extension is always PNG.
+public machine save(path: @mutable [u8], base: u64, mask: bool8, payload: @[u8], serial: u64) -> u64
+blocks? terminates? reaches |auth|::FilesystemContentRead + |auth|::FilesystemContentWrite + |auth|::FilesystemMetadataMutation + |auth|::FilesystemNamespaceMutation {
+    let n: u64 = match base <= 4096u64 && base+16u64 <= path.length && serial < 10000u64 {
+        true -> {
+            match mask {
+                true -> copy(@mutable path[base..],".mask-0000.png",0u64),
+                false -> copy(@mutable path[base..],".edit-0000.png",0u64)
+            };
+            path[base+6u64] = (48u64+(serial/1000u64)%10u64) as u8;
+            path[base+7u64] = (48u64+(serial/100u64)%10u64) as u8;
+            path[base+8u64] = (48u64+(serial/10u64)%10u64) as u8;
+            path[base+9u64] = (48u64+serial%10u64) as u8;
+            base+14u64
+        },
+        false -> 0u64
+    };
+    let code: i32 = match n > 0u64 && n <= path.length {
+        true -> blocks? create(@path[..n],payload),
+        false -> -1
+    };
+    transition {
+        code == 1 -> n,
+        code == 0 && serial < 9999u64 -> blocks? save(path,base,mask,payload,serial+1u64),
+        _ -> 0u64
+    }
+}

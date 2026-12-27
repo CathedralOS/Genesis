@@ -1,0 +1,219 @@
+// Application policy lives alongside the document. Slots persist with the
+// tools, but the layout and responses are recomputed for each input sample.
+use {manuscript}/ui.omg;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+use document.omg;
+use preview.omg;
+
+public const EXPORT: u32 = 1u32;
+public const MASK: u32 = 2u32;
+
+public data Event [copy] {
+    x: i32;
+    y: i32;
+    down: bool8;
+    key: u32;
+    cancel: bool8;
+    ctrl: bool8;
+    shift: bool8;
+}
+
+public data State {
+    ui: |ui|::Ui;
+    canvas: |ui|::Slot;
+    erase: |ui|::Slot;
+    restore: |ui|::Slot;
+    hand: |ui|::Slot;
+    diameter: |ui|::Slot;
+    undo: |ui|::Slot;
+    redo: |ui|::Slot;
+    original: |ui|::Slot;
+    alpha: |ui|::Slot;
+    save: |ui|::Slot;
+    mask: |ui|::Slot;
+    minus: |ui|::Slot;
+    plus: |ui|::Slot;
+    fit: |ui|::Slot;
+    zoom: i32;
+    pan_x: i32;
+    pan_y: i32;
+    origin_x: i32;
+    origin_y: i32;
+    view: u32;
+    moving: bool8;
+    overflow: bool8;
+    status: u32;
+    base: u64;
+    saved: u64;
+    close_pending: bool8;
+}
+
+public data Frame [copy] {
+    canvas: |ui|::Response;
+    erase: |ui|::Response;
+    restore: |ui|::Response;
+    hand: |ui|::Response;
+    diameter: |ui|::Response;
+    undo: |ui|::Response;
+    redo: |ui|::Response;
+    original: |ui|::Response;
+    alpha: |ui|::Response;
+    save: |ui|::Response;
+    mask: |ui|::Response;
+    minus: |ui|::Response;
+    plus: |ui|::Response;
+    fit: |ui|::Response;
+    image: |preview|::Projection;
+    x: i32;
+    y: i32;
+    action: u32;
+}
+
+machine register(s: @mutable State, doc: @|document|::Document, e: Event) -> Frame {
+    let screen: |ui|::Rect = |ui|::rect(0,0,1080,680);
+    let click: u32 = |ui|::CLICK | |ui|::FOCUS;
+    let back: u32 = match doc.cursor > doc.first { true -> click, false -> 0u32 };
+    let forward: u32 = match doc.cursor < doc.end { true -> click, false -> 0u32 };
+    let input: |ui|::Input = |ui|::Input {
+        x: e.x, y: e.y, down: e.down, tab: e.key == 43u32, shift: e.shift,
+        activate: e.key == 40u32, cancel: e.cancel
+    };
+    |ui|::begin(@mutable s.ui,input);
+    |ui|::register(@mutable s.ui,@mutable s.canvas,|ui|::rect(0,66,794,568),screen,|ui|::DRAG);
+    |ui|::register(@mutable s.ui,@mutable s.undo,|ui|::rect(533,15,72,36),screen,back);
+    |ui|::register(@mutable s.ui,@mutable s.redo,|ui|::rect(613,15,72,36),screen,forward);
+    |ui|::register(@mutable s.ui,@mutable s.original,|ui|::rect(693,15,101,36),screen,click);
+    |ui|::register(@mutable s.ui,@mutable s.save,|ui|::rect(917,13,139,40),screen,click);
+    mutable row: |ui|::Layout = |ui|::horizontal(|ui|::rect(818,153,238,40),5);
+    |ui|::register(@mutable s.ui,@mutable s.erase,|ui|::take(@mutable row,72),screen,click);
+    |ui|::register(@mutable s.ui,@mutable s.restore,|ui|::take(@mutable row,90),screen,click);
+    |ui|::register(@mutable s.ui,@mutable s.hand,|ui|::take(@mutable row,66),screen,click);
+    |ui|::register(@mutable s.ui,@mutable s.diameter,|ui|::rect(818,248,238,34),screen,click | |ui|::DRAG);
+    |ui|::register(@mutable s.ui,@mutable s.alpha,|ui|::rect(818,371,238,38),screen,click);
+    |ui|::register(@mutable s.ui,@mutable s.mask,|ui|::rect(818,424,238,39),screen,click);
+    |ui|::register(@mutable s.ui,@mutable s.minus,|ui|::rect(22,641,34,32),screen,click);
+    |ui|::register(@mutable s.ui,@mutable s.fit,|ui|::rect(62,641,86,32),screen,click);
+    |ui|::register(@mutable s.ui,@mutable s.plus,|ui|::rect(154,641,34,32),screen,click);
+    |ui|::resolve(@mutable s.ui);
+    Frame {
+        canvas: |ui|::response(@s.ui,@s.canvas),
+        erase: |ui|::response(@s.ui,@s.erase),
+        restore: |ui|::response(@s.ui,@s.restore),
+        hand: |ui|::response(@s.ui,@s.hand),
+        diameter: |ui|::response(@s.ui,@s.diameter),
+        undo: |ui|::response(@s.ui,@s.undo),
+        redo: |ui|::response(@s.ui,@s.redo),
+        original: |ui|::response(@s.ui,@s.original),
+        alpha: |ui|::response(@s.ui,@s.alpha),
+        save: |ui|::response(@s.ui,@s.save),
+        mask: |ui|::response(@s.ui,@s.mask),
+        minus: |ui|::response(@s.ui,@s.minus),
+        plus: |ui|::response(@s.ui,@s.plus),
+        fit: |ui|::response(@s.ui,@s.fit),
+        x: e.x, y: e.y, ..
+    }
+}
+
+machine limit(value: i32, low: i32, high: i32) -> i32 {
+    transition { value < low -> low, value > high -> high, _ -> value }
+}
+
+machine options(s: @mutable State, doc: @mutable |document|::Document, f: @mutable Frame, e: Event) {
+    let size: i32 = |cv|::narrow_u64_to_i32_saturating(doc.diameter);
+    let selected: i32 = match {
+        f.diameter.pressed || f.diameter.released -> 1 +% (limit(e.x -% 827,0,220) *% 499)/220,
+        e.key == 47u32 || (f.diameter.focused && e.key == 80u32) -> size -% 4,
+        e.key == 48u32 || (f.diameter.focused && e.key == 79u32) -> size +% 4,
+        _ -> size
+    };
+    doc.diameter = |cv|::narrow_i32_to_u64_saturating(limit(selected,1,500));
+    match {
+        f.save.clicked || (e.ctrl && e.key == 22u32) -> { f.action = EXPORT; },
+        f.mask.clicked -> { f.action = MASK; },
+        f.erase.clicked || e.key == 8u32 -> {
+            doc.mode = 1u64;
+            s.moving = false;
+            s.view = |preview|::EDIT;
+        },
+        f.restore.clicked || e.key == 21u32 -> {
+            doc.mode = 2u64;
+            s.moving = false;
+            s.view = |preview|::EDIT;
+        },
+        f.hand.clicked || e.key == 11u32 -> { s.moving = true; },
+        f.alpha.clicked || e.key == 16u32 -> {
+            s.view = match s.view == |preview|::ALPHA { true -> |preview|::EDIT, false -> |preview|::ALPHA };
+        },
+        f.original.clicked || e.key == 18u32 -> {
+            s.view = match s.view == |preview|::ORIGINAL { true -> |preview|::EDIT, false -> |preview|::ORIGINAL };
+        },
+        f.fit.clicked || e.key == 39u32 -> { s.zoom = 100; s.pan_x = 0; s.pan_y = 0; },
+        f.minus.clicked || e.key == 45u32 -> { s.zoom = limit(s.zoom/2,25,1600); },
+        f.plus.clicked || e.key == 46u32 -> { s.zoom = limit(s.zoom *% 2,25,1600); },
+        _ -> {}
+    };
+}
+
+public machine update(s: @mutable State, doc: @mutable |document|::Document, data: @mutable [u8], e: Event) -> Frame terminates? {
+    mutable f: Frame = register(s,doc,e);
+    let canvas: |ui|::Rect = |ui|::inset(f.canvas.rect,24,24);
+    match s.zoom == 0 { true -> { s.zoom = 100; }, false -> {} };
+    match e.down || e.key != 0u32 || e.cancel {
+        true -> { s.close_pending = false; s.status = 0u32; },
+        false -> {}
+    };
+    let free: bool8 = !f.canvas.pressed && !f.canvas.released && doc.staged == 0u64 && !e.cancel;
+    match free {
+        true -> {
+            options(s,doc,@mutable f,e);
+            let back: bool8 = f.undo.clicked || (e.ctrl && !e.shift && e.key == 29u32);
+            let forward: bool8 = f.redo.clicked || (e.ctrl && ((e.shift && e.key == 29u32) || e.key == 28u32));
+            match back || forward {
+                true -> {
+                    _ = |document|::undo(doc,data,forward);
+                    s.view = |preview|::EDIT;
+                },
+                false -> {}
+            };
+        },
+        false -> {}
+    };
+    let zero: |preview|::Projection = |preview|::project(doc,canvas,s.zoom,0,0);
+    let mx: i32 = (zero.area.w +% canvas.w)/2 -% 12;
+    let my: i32 = (zero.area.h +% canvas.h)/2 -% 12;
+    match s.moving && (f.canvas.pressed || f.canvas.released) {
+        true -> {
+            s.pan_x = limit(s.origin_x +% f.canvas.dx,0 -% mx,mx);
+            s.pan_y = limit(s.origin_y +% f.canvas.dy,0 -% my,my);
+        },
+        false -> {
+            s.pan_x = limit(s.pan_x,0 -% mx,mx);
+            s.pan_y = limit(s.pan_y,0 -% my,my);
+        }
+    };
+    match !f.canvas.pressed && !f.canvas.released {
+        true -> { s.origin_x = s.pan_x; s.origin_y = s.pan_y; s.overflow = false; },
+        false -> {}
+    };
+    f.image = |preview|::project(doc,canvas,s.zoom,s.pan_x,s.pan_y);
+    let hit: bool8 = |ui|::contains(f.image.clip,e.x,e.y);
+    match {
+        f.canvas.cancelled || e.cancel -> |document|::finish(doc,data,false),
+        !s.moving && !s.overflow && s.view != |preview|::ORIGINAL && (f.canvas.pressed || f.canvas.released) -> {
+            let x: u64 = |preview|::sample(e.x,f.image.area.x,f.image.area.w,doc.w);
+            let y: u64 = |preview|::sample(e.y,f.image.area.y,f.image.area.h,doc.h);
+            let ok: bool8 = !hit || |document|::point(doc,data,x,y);
+            match {
+                !ok -> {
+                    |document|::finish(doc,data,false);
+                    s.overflow = true;
+                    s.status = 3u32;
+                },
+                f.canvas.released || !hit -> |document|::finish(doc,data,true),
+                _ -> {}
+            };
+        },
+        _ -> {}
+    };
+    f
+}

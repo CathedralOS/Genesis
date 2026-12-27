@@ -124,7 +124,7 @@ terminates? {
     }
 }
 
-machine segment(data: @mutable [u8], w: u64, h: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64) -> u64
+public machine segment(data: @mutable [u8], w: u64, h: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64) -> u64
 requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && radius > 0u64 && radius <= 1000u64
     && ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64
 terminates? {
@@ -139,7 +139,7 @@ terminates? {
     }
 }
 
-machine commit(data: @mutable [u8], total: u64, count: u64, mode: u64, color: u64)
+public machine commit(data: @mutable [u8], total: u64, count: u64, mode: u64, color: u64)
 requires total <= 33554432u64 && count <= total && color <= 536870912u64
 terminates? {
     transition count > 0u64 {

@@ -1,6 +1,6 @@
 // The time base is 48000*fps ticks per second. Both whole frames and
 // individual 48 kHz samples are representable, even at non-divisor rates.
-use words.omg as word;
+use {genesis_image}/words.omg as word;
 
 machine time_at(data: @[u8], at: u64) -> u64
 requires at <= 4294967295u64

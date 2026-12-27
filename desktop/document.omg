@@ -1,0 +1,158 @@
+// Plane and stroke layout is the engine's operation 13. The visible image
+// is cached in the first plane. Only the current gesture touches coverage.
+// New points are staged past redo so Escape never destroys a redo branch.
+use {genesis_image}/paint.omg;
+use {genesis_image}/words.omg as word;
+
+public data Document {
+    w: u64;
+    h: u64;
+    first: u64;
+    cursor: u64;
+    end: u64;
+    staged: u64;
+    touched: u64;
+    x: u64;
+    y: u64;
+    steps: u64;
+    mode: u64;
+    diameter: u64;
+    saved_cursor: u64;
+    changed: bool8;
+}
+
+public machine init(w: u64, h: u64) -> Document
+requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 {
+    let first: u64 = 16u64+13u64*w*h;
+    Document { w: w, h: h, first: first, cursor: first, saved_cursor: first, end: first, diameter: 64u64, mode: 1u64, .. }
+}
+
+machine move_words(data: @mutable [u8], at: u64, from: u64, count: u64) terminates? {
+    match count >= 4u64 {
+        true -> {
+            let value: u64 = |word|::get(@data[..],from);
+            |word|::put(data,at,value);
+        },
+        false -> {}
+    };
+    transition {
+        count > 4u64 -> move_words(data,at+%4u64,from+%4u64,count-4u64),
+        _ -> {}
+    }
+}
+
+public machine rebuild(doc: @Document, data: @mutable [u8]) -> bool8 terminates? {
+    let stride: u64 = 4u64 *% doc.w *% doc.h;
+    move_words(data,16u64,16u64 +% stride,stride);
+    |word|::put(data,0u64,13u64);
+    |word|::put(data,4u64,doc.w);
+    |word|::put(data,8u64,doc.h);
+    |word|::put(data,12u64,doc.first);
+    let stop: u64 = doc.cursor;
+    match stop <= data.length {
+        true -> |paint|::apply(@mutable data[..stop]),
+        false -> {}
+    };
+    |word|::get(@data[..],0u64) == 0u64
+}
+
+machine previous(data: @[u8], at: u64, stop: u64) -> u64 terminates? {
+    let next: u64 = at +% |word|::get(data,at);
+    transition {
+        next > at && next < stop -> previous(data,next,stop),
+        _ -> at
+    }
+}
+
+public machine undo(doc: @mutable Document, data: @mutable [u8], redo: bool8) -> bool8 terminates? {
+    let at: u64 = doc.cursor;
+    match {
+        doc.staged != 0u64 -> {},
+        redo && at < doc.end -> {
+            doc.cursor = at +% |word|::get(@data[..],at);
+            doc.steps = doc.steps +% 1u64;
+        },
+        !redo && at > doc.first -> {
+            doc.cursor = previous(@data[..],doc.first,at);
+            doc.steps = doc.steps -% 1u64;
+        },
+        _ -> {}
+    };
+    match doc.cursor != at { true -> { doc.changed = doc.cursor != doc.saved_cursor; }, false -> {} };
+    at == doc.cursor || rebuild(doc,data)
+}
+
+machine discard(data: @mutable [u8], n: u64, count: u64) terminates? {
+    match count > 0u64 {
+        true -> {
+            let index: u64 = |word|::get(@data[..],16u64 +% 8u64*%n +% 4u64*%(count-1u64));
+            let pos: u64 = 16u64 +% 12u64*%n +% index;
+            match pos < data.length { true -> { data[pos] = 0u8; }, false -> {} };
+        },
+        false -> {}
+    };
+    transition {
+        count > 1u64 -> discard(data,n,count-1u64),
+        _ -> {}
+    }
+}
+
+public machine finish(doc: @mutable Document, data: @mutable [u8], keep: bool8) terminates? {
+    let n: u64 = doc.w *% doc.h;
+    let count: u64 = doc.touched;
+    let length: u64 = doc.staged;
+    match keep && length >= 24u64 && n <= 33554432u64 && count <= n {
+        true -> {
+            |paint|::commit(data,n,count,doc.mode,0u64);
+            let at: u64 = doc.cursor;
+            let start: u64 = doc.end;
+            match at != start { true -> move_words(data,at,start,length), false -> {} };
+            |word|::put(data,at,length);
+            // Reusing an offset on a new branch does not recover the saved image.
+            match doc.saved_cursor > at {
+                true -> { doc.saved_cursor = 0u64; },
+                false -> {}
+            };
+            doc.cursor = at +% length;
+            doc.end = doc.cursor;
+            doc.steps = doc.steps +% 1u64;
+            doc.changed = true;
+        },
+        false -> discard(data,n,count)
+    };
+    doc.staged = 0u64;
+    doc.touched = 0u64;
+}
+
+// A dab is a degenerate segment. Adjacent segments share the same coverage
+// queue, so retracing a path does not repeatedly erase antialiased edges.
+public machine point(doc: @mutable Document, data: @mutable [u8], x: u64, y: u64) -> bool8 terminates? {
+    let start: u64 = doc.end;
+    let first: bool8 = doc.staged == 0u64;
+    let offset: u64 = match first { true -> 16u64, false -> doc.staged };
+    let pos: u64 = start +% offset;
+    let w: u64 = doc.w;
+    let h: u64 = doc.h;
+    let ax: u64 = match first { true -> x, false -> doc.x };
+    let ay: u64 = match first { true -> y, false -> doc.y };
+    let size: u64 = doc.diameter;
+    let same: bool8 = !first && x == ax && y == ay;
+    let ok: bool8 = match !same && pos <= 536870904u64 && pos+8u64 <= data.length
+        && w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64
+        && x <= 8192u64 && y <= 8192u64 && ax <= 8192u64 && ay <= 8192u64
+        && size > 0u64 && size <= 1000u64 {
+        true -> {
+            |word|::put(data,start +% 4u64,doc.mode);
+            |word|::put(data,start +% 12u64,size);
+            |word|::put(data,pos,x);
+            |word|::put(data,pos+4u64,y);
+            doc.touched = |paint|::segment(data,w,h,doc.touched,size,ax,ay,x,y);
+            doc.staged = offset +% 8u64;
+            doc.x = x;
+            doc.y = y;
+            true
+        },
+        false -> same
+    };
+    ok
+}
