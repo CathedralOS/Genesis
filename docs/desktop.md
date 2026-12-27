@@ -55,8 +55,8 @@ The replay drives the same controls as the window. It erases, undoes, cancels a 
 
 ## Rendering and parity
 
-- `desktop/scene.omg` routes input through Manuscript slots. `preview.omg` maps pointer and canvas through the same clipped pixel-center projection. `view.omg` uses Manuscript's software painter, Scribe text and Illumination geometry. Omega WindowHost presents packed pixels.
+- `retouch/scene.omg` routes input through Manuscript slots. `preview.omg` maps pointer and canvas through the same clipped pixel-center projection. `view.omg` uses Manuscript's software painter, Scribe text and Illumination geometry. Omega WindowHost presents packed pixels.
 - `image/` owns operations 12 and 13 for both the editor and the native and WASI workers. A live stroke tracks the maximum coverage per touched pixel. Commit, undo and redo use the same integer brush math. Prism reads and writes PNGs. The editor never samples a screen capture for export.
-- Native and WebAssembly describe execution targets. The current desktop renderer is software. The WASI target runs the engine only. There is no GPU, wgpu or Cathedral presenter in this change.
+- Native and WebAssembly describe execution targets. The current desktop renderer is software. The [one-file WASI build](retouch.md) presents the same software renderer on a browser canvas. There is no GPU, wgpu or Cathedral presenter in this change.
 
 A future accelerated preview must preserve clipping, hit tests, selection, layer order, text advances, gesture history and exported pixels. Compare the same source, font and input events against software. For preview compositing, allow at most one 8-bit step per color channel from rounding at equal coverage. Report differences in glyph or edge coverage separately and require review before accepting them. Use software for unsupported operations. Encoded PNG bytes may differ if decoded RGBA matches exactly. The existing `test/engine-native.mjs` checks native and WASI parity for worker outputs. GPU preview parity remains untested.

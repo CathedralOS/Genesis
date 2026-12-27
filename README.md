@@ -1,10 +1,14 @@
 # Genesis
 
-## Native image editor
+## Omega image editor
+
+[Build a single offline HTML file](docs/retouch.md) from the same Omega image editor used on desktop. Drop or paste a PNG to start. Browser builds can include an optional example. The page uses a local WebAssembly worker for editing, software rendering and PNG codecs.
+
+### Native desktop
 
 [Open a PNG in the Omega desktop editor](docs/desktop.md). Erase and restore pixels, compare the original, and export a new PNG or replacement mask. The Linux build renders in software with Manuscript, Illumination and Scribe, and uses Prism for image I/O. With the [compatible compiler and sibling packages](docs/desktop.md#build-from-source) in place, run `./desktop.sh image.png`.
 
-## Browser editor
+## Browser project editor
 
 [Download the portable editor](https://github.com/CathedralOS/Genesis/archive/refs/tags/portable-preview-2.zip) while signed into GitHub with repository access. Extract the ZIP and open **Genesis.html** in Chrome or Edge. If your browser blocks local HTML, run `python3 Start.py` inside the extracted folder (`py Start.py` on Windows). This starts a local server on a random loopback port and opens the editor. Keep the terminal open until you save.
 

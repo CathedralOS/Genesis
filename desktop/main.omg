@@ -8,7 +8,8 @@ use {omega}/language/core/memory/unsafe.omg;
 use {system}/virtual_memory/virtual_memory.omg as vm;
 use {system}/virtual_memory/pages.omg;
 use codec.omg;
-use document.omg;
+use {genesis_retouch}/png.omg;
+use {genesis_retouch}/document.omg;
 use {system}/console/console.omg;
 use files.omg;
 use host.omg as window_host;
@@ -16,7 +17,7 @@ use host.omg as window_host;
 machine open(src: @[u8], path: @mutable [u8], base: u64, font: @[u8], test: bool8) -> i32
     reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
     terminates? blocks? {
-    mutable doc: |document|::Document = |codec|::inspect(src);
+    mutable doc: |document|::Document = |png|::inspect(src);
     let code: i32 = match doc.first > 0u64 && doc.first <= 436207632u64 {
         false -> 3,
         true -> match |pages|::allocate_zeroed::<u8>(doc.first+16777216u64) {

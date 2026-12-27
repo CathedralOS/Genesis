@@ -1,0 +1,19 @@
+use {omega}/build/dependency.omg;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use main.omg as app;
+
+machine build(builder: @mutable BuildPlan) {
+    builder.product = BuildProduct::Application { name: "retouch" };
+    let system: DependencyDescription = |dependency|::from_source(Source::Bundled { name: "system" });
+    let services: [BoundaryServiceReference; 3] = [
+        Build::service::<|streams|::StandardInput>(builder),
+        Build::service::<|streams|::StandardOutput>(builder),
+        Build::service::<|vm|::OsPageMemory>(builder)
+    ];
+    _ = |dependency|::add(builder, system, @services[..]);
+    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../image" }));
+    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../retouch" }));
+    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../../Scribe" }));
+    Build::bind(builder, wasm32_wasi::ProgramEntry, |app|::main);
+}
