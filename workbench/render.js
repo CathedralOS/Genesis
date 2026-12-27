@@ -1,6 +1,7 @@
 import {surface,render} from '../studio/view.js'
 import {files} from '../studio/storage.js'
-import {buffer} from '../studio/audio.js'
+import {writeWave} from './wave.js'
+import {buffer,mixWindow} from '../studio/audio.js'
 import {clamp} from '../studio/ui.js'
 import {sounds,level} from './sound.js'
 import {audible} from './model.js'
@@ -106,29 +107,14 @@ export async function schedule(ctx,p,n,from=0,length=n.frames/p.fps){
   }
   return {start,stop:()=>nodes.forEach(n=>n.stop())}
 }
-export async function audioMix(p,n){
-  const length=n.op==='audio'?(n.end-n.start)/1000:n.frames/p.fps
-  if(length>690) throw Error('WAV export is limited to 690 seconds')
-  const ctx=new OfflineAudioContext(2,Math.max(1,Math.round(48000*length)),48000)
-  await schedule(ctx,p,n)
-  return ctx.startRendering()
+export function wave(p,n,count,out,progress,signal){
+  const prepare=(ctx,from,length)=>schedule(ctx,p,n,from,length)
+  return writeWave(count,(start,size)=>mixWindow(start,size,prepare),out,progress,signal)
 }
-export function wav(sound){
-  const bytes=new Uint8Array(44+4*sound.length),v=new DataView(bytes.buffer)
-  const put=(i,text)=>bytes.set(new TextEncoder().encode(text),i)
-  put(0,'RIFF');put(8,'WAVEfmt ');put(36,'data')
-  for(const [i,x] of [[4,bytes.length-8],[16,16],[24,48000],[28,192000],[40,bytes.length-44]]) v.setUint32(i,x,true)
-  for(const [i,x] of [[20,1],[22,2],[32,4],[34,16]]) v.setUint16(i,x,true)
-  for(let ch=0;ch<2;ch++){
-    const a=sound.getChannelData(ch)
-    for(let i=0;i<a.length;i++) v.setInt16(44+i*4+ch*2,clamp(a[i],-1,1)*32767,true)
-  }
-  return new Blob([bytes],{type:'audio/wav'})
-}
-export function movie(p,n,draw,progress,signal){
+export function movie(p,n,draw,out,progress,signal){
   const branch={length:n.frames,layers:audible(n)?[{track:'A',level:1}]:[]}
   return render(branch,p,files,progress,signal,{
-    width:n.w,height:n.h,schedule:ctx=>schedule(ctx,p,n),
+    width:n.w,height:n.h,out,schedule:(ctx,from,length)=>schedule(ctx,p,n,from,length),
     async draw(ctx,t){ctx.drawImage(await draw(n.id,t),0,0)}
   })
 }
