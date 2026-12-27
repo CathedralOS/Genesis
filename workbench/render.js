@@ -1,5 +1,6 @@
 import {surface,render} from '../studio/view.js'
 import {files} from '../studio/storage.js'
+import {drawTitle} from './titles.js'
 import {writeWave} from './wave.js'
 import {buffer,mixWindow} from '../studio/audio.js'
 import {clamp} from '../studio/ui.js'
@@ -54,7 +55,8 @@ export function renderer(p){
     const key=[id,t,w,h].join('/')
     if(cache.has(key)) return cache.get(key)
     const out=canvas(w,h),ctx=out.getContext('2d')
-    if(n.clips){
+    if(n.op==='title') drawTitle(ctx,n)
+    else if(n.clips){
       ctx.fillStyle='#000';ctx.fillRect(0,0,w,h)
       for(const c of n.clips.filter(c=>c.lane[0]==='V'&&c.at<=t&&c.at+c.length>t&&c.level)
         .sort((a,b)=>a.lane.localeCompare(b.lane))){

@@ -30,6 +30,10 @@ Drag a source from the sidebar onto a track, or use **Add clip** for exact place
 
 **Follow** uses the full source duration. **Hold** keeps the requested duration, holds the final picture and pads exhausted audio with silence. **Fixed** blocks movie export if the input becomes too short. Positions are absolute. Changing a follow clip can leave gaps or overlaps. Later placements on the same track draw on top, and overlapping sound mixes.
 
+## Titles
+
+Right-click the graph and choose **New title**, or click **Title** in a timeline to place a transparent overlay at the playhead. Double-click the title to edit its wording, font, weight, color, alignment and position. It produces a still image, so it can also feed a composite or color grade. Edit it once to update shared uses. Fork it for independent wording. Text uses the browser’s available generic fonts and can render differently across systems.
+
 ## Image edits with your own worker
 
 Erase a region and choose **Request image edit**. Enter instructions, a result count and an optional price per result. The download contains a readable `edit.brief`, the rendered `source.png` and an inverse-alpha `mask.png`. White requests changes. Black asks the worker to preserve those pixels. A fully opaque input requests a whole-frame edit. Genesis sends no data to a service and never charges for a request.

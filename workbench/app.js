@@ -7,6 +7,7 @@ import {renderer,movie,wave} from './render.js'
 import {graphMenu,placeAdded,compatible} from './context.js'
 import {requestImage} from './request.js'
 import {checkBrief,attach,consumers,substitute} from './edits.js'
+import {titleNode,insertTitle} from './titles.js'
 import {player} from './player.js'
 import {gestures,fit,transform} from './gestures.js'
 
@@ -141,13 +142,13 @@ async function load(list,context){
 }
 function create(op,wrap=false,context){
   const fresh=!s.p,src=s.p?.nodes.get(context.source??s.id)
-  const name=wrap?title(src.label)+' sequence':op==='timeline'?'Untitled timeline':'Untitled image'
-  modal(op==='timeline'?'New timeline':'New image',field('Name','name',name)+
-    '<div class="pair">'+input('Width','w',op==='timeline'?1280:1920,'number','min="1" max="8192"')+
-    input('Height','h',op==='timeline'?720:1080,'number','min="1" max="8192"')+'</div>'+
+  const name=wrap?title(src.label)+' sequence':op==='title'?'Title':op==='timeline'?'Untitled timeline':'Untitled image'
+  modal(op==='timeline'?'New timeline':op==='title'?'New title':'New image',field('Name','name',name)+
+    '<div class="pair">'+input('Width','w',op==='image'?1920:1280,'number','min="1" max="8192"')+
+    input('Height','h',op==='image'?1080:720,'number','min="1" max="8192"')+'</div>'+
     (wrap?'<p>The first clip will reference the selected output.</p>':''),'Create',()=>{
       const p=s.p??project(value('name')),id=idFor(p,op)
-      const n=op==='timeline'?timeline(id,value('name')):{id,label:value('name'),op:'canvas',strokes:[]}
+      const n=op==='title'?titleNode(id,value('name'),number('w'),number('h')):op==='timeline'?timeline(id,value('name')):{id,label:value('name'),op:'canvas',strokes:[]}
       n.w=number('w');n.h=number('h')
       if(wrap) appendClip(p,n,src.id)
       if(fresh){
@@ -278,8 +279,17 @@ async function action(command,context={}){
       });break
     case 'save':case 'backup':await save(a==='backup');break
     case 'export':await exportFile();break
-    case 'create':modal('Create',B('image','Image','New image')+B('timeline','Clapperboard','New timeline')+B('import','FolderOpen','Import media'));break
-    case 'timeline':case 'image':case 'wrap':create(a==='image'?'image':'timeline',a==='wrap',context);break
+    case 'create':modal('Create',B('image','Image','New image')+B('title','Type','New title')+B('timeline','Clapperboard','New timeline')+B('import','FolderOpen','Import media'));break
+    case 'title':case 'timeline':case 'image':case 'wrap':create(a==='wrap'?'timeline':a,a==='wrap',context);break
+    case 'overlayTitle':{
+      const id=idFor(s.p,'title')
+      modal('Title at playhead',field('Text','wording','Title'),'Insert',()=>{
+        const at=Math.min(Math.floor(s.t*s.p.fps),n.frames-1)
+        change((p,cut)=>insertTitle(p,cut,titleNode(id,value('wording'),n.w,n.h),at),()=>s.clip=current().clips.length-1)
+        dialog.close()
+      })
+      break
+    }
     case 'addEffect':addEffect(false,context,id);break
     case 'clipEffect':addEffect(true);break
     case 'extend':
@@ -398,8 +408,32 @@ document.onclick=e=>{
   const b=e.target.closest('[data-do],[data-open]')
   if(b) run(b.dataset.do||'view '+b.dataset.open)
 }
+// Coalesce continuous typing or a slider drag into a single undo step.
+// Preserve the active DOM control and its caret while repainting the title.
+function typeset(el){
+  const prev=snapshot(),p=structuredClone(s.p),n=p.nodes.get(s.id)
+  if(el.id==='words') n.lines=el.value.replaceAll('\t','    ').split('\n')
+  else if(el.dataset.range) n[el.dataset.range]=+el.value
+  else n[el.id==='ink'?'color':el.id]=el.id==='weight'?+el.value:el.value
+  const next=parse(write(p))
+  if(!el.dataset.editing){
+    s.undo.push(prev)
+    if(s.undo.length>100) s.undo.shift()
+    el.dataset.editing='1'
+  }
+  s.p=next;s.draw=renderer(next);s.redo=[];s.dirty=true
+  $('[data-do=undo]').disabled=false
+  $('[data-do=redo]').disabled=true
+  if($('[data-do=save] span')) $('[data-do=save] span').textContent='Save project •'
+  transport.seek(0)
+}
 document.oninput=e=>{
   const el=e.target,k=el.dataset.range
+  if(el.closest('#typeset')){
+    if(k) el.previousElementSibling.textContent=el.value
+    try{typeset(el)}catch(e){error(e);refresh()}
+    return
+  }
   if(el.id==='seek'){transport.stop();transport.seek(+el.value)}
   if(el.id==='search') for(const b of document.querySelectorAll('[data-open]')) b.hidden=!b.textContent.toLowerCase().includes(el.value.toLowerCase())
   if(el.id==='color') s.color=el.value
@@ -412,6 +446,7 @@ document.oninput=e=>{
 document.onchange=e=>{
   const el=e.target,k=el.dataset.range
   try{
+    if(el.closest('#typeset')){delete el.dataset.editing;return}
     if(el.id==='color'){s.tool='brush';refresh()}
     if(el.files){load([...el.files],el.id==='results'?{results:true}:fileContext).catch(error);fileContext=undefined;el.value='';return}
     if(el.dataset.connect!=null) change((p,n)=>rewire(p,n,+el.dataset.connect,el.value))
@@ -419,7 +454,7 @@ document.onchange=e=>{
   }catch(ex){error(ex);refresh()}
 }
 document.onpaste=e=>{
-  if(dialog.open||e.target.matches('input')) return
+  if(dialog.open||e.target.matches('input,textarea')) return
   const files=[...e.clipboardData.files]
   if(files.length) load(files).catch(error)
 }
