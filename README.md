@@ -30,6 +30,20 @@ Drag a source from the sidebar onto a track, or use **Add clip** for exact place
 
 **Follow** uses the full source duration. **Hold** keeps the requested duration, holds the final picture and pads exhausted audio with silence. **Fixed** blocks movie export if the input becomes too short. Positions are absolute. Changing a follow clip can leave gaps or overlaps. Later placements on the same track draw on top, and overlapping sound mixes.
 
+## Image edits with your own worker
+
+Erase a region and choose **Request image edit**. Enter instructions, a result count and an optional price per result. The download contains a readable `edit.brief`, the rendered `source.png` and an inverse-alpha `mask.png`. White requests changes. Black asks the worker to preserve those pixels. A fully opaque input requests a whole-frame edit. Genesis sends no data to a service and never charges for a request.
+
+Give those files to your worker. Return full-size PNGs using **Import results** with the original brief, or run the following against a saved project.
+
+```sh
+node studio/cli.js return project.genesis edit.brief result-1.png result-2.png
+```
+
+Each result is an independent image connected to its source. **Compare** shows the source and result. **Use in…** changes all original placements in one chosen consumer or in all direct consumers. Inspect returned pixels before using them. The mask guides the worker, and Genesis accepts complete frames without enforcing a pixel-level mask.
+
+New returns require a matching source revision. Prior results remain visible with a stale flag if an upstream edit changes their inputs. Changing a label or moving a graph node leaves the revision intact. Keep media files immutable, as the revision follows media identifiers and edit records. Save the editable project before closing a standalone session to preserve pending request identities.
+
 ## External editing
 
 A V3 project is a UTF-8 `.genesis` manifest with flat media files beside it. [Manifest reference](workbench/README.md) documents the records and validation. No generator or model service is required.
@@ -70,7 +84,7 @@ The V3 model and editors use JavaScript, Canvas and Web Audio. The [Omega Wire c
 ## Current limits
 
 - Supported formats depend on browser codecs. Try PNG, JPEG, WebP, WAV, MP3, FLAC, Ogg, M4A, MP4 or WebM. Video opens without sound if Web Audio cannot decode its audio track.
-- The paint tools cover simple raster edits. Effects include color grade, blur, composite, gain and mix. Model generation, a plug-in host, general layer painting and V2 generation receipts are outside this build.
+- The paint tools cover simple raster edits. Effects include color grade, blur, composite, gain and mix. Generation runs externally. A plug-in host and general layer painting are outside this build.
 - New projects use 24 fps. Images and timelines are limited to 8192 pixels per side and 32 megapixels. The manifest is limited to 8 MB and 60,000 lines. Project ZIPs are uncompressed ZIP32 archives read into memory.
 - WebM export requires WebCodecs VP8 and, for sound, Opus. WebM writes indexed two-second clusters with continuous Opus audio. WAV renders in eight-second windows and uses RF64 for files beyond RIFF sizes. For estimated outputs of 128 MiB or larger, supported browsers offer a file picker and stream directly to disk. Other exports use browser-managed downloads. Source audio files are still decoded in full and browser memory, codecs and disk space can limit large projects.
 - Earlier files remain accessible with the [V1/V2 library](studio/LIBRARY.md) and [Layers](LAYERS.md). A V1/V2 manifest passed to the live server opens the legacy library editor. There is no automatic migration.

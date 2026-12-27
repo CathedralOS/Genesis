@@ -1,9 +1,10 @@
 import {btn as B,esc as E,icon as I,select,input,fmt} from '../studio/ui.js'
+import {consumers} from './edits.js'
 import {effects,isEffect,inputs,types,visual,audible,downstream} from './model.js'
 
 export const symbol=n=>n.clips?'Clapperboard':isEffect(n)?'Workflow':n.type==='audio'?'AudioLines':n.type==='image'?'Image':'Film'
 const small=n=>'<small>'+E(n)+'</small>'
-const label=n=>effects[n.op]?.title??(n.clips?'Timeline':types[n.type])
+const label=n=>n.origin?'Edit result':effects[n.op]?.title??(n.clips?'Timeline':types[n.type])
 export const duration=(p,n)=>n.op==='audio'?(n.end-n.start)/1000:n.frames/p.fps
 export const time=t=>fmt(t)+'.'+String(Math.floor((t+1e-8)*1000)%1000).padStart(3,'0')
 export const description=(p,n)=>(visual(n)?n.w+' × '+n.h:'')+(n.type==='image'?'':(visual(n)?'   /   ':'')+time(duration(p,n)))
@@ -114,8 +115,8 @@ export function graph(s){
       const {x,y,h}=s.box.get(n.id)
       return '<div class="node '+n.type+(n.id===s.id?' chosen':'')+'" data-node="'+n.id+'" style="left:'+x+'px;top:'+y+'px;height:'+h+'px">'+
         '<div class="nhead">'+I(symbol(n))+'<b>'+E(n.label)+'</b></div><canvas width="364" height="126" data-mini="'+n.id+'"></canvas>'+
-        '<div class="meta">'+E(label(n))+small(n.type==='image'?'Still':fmt(duration(s.p,n)))+'</div><i class="port out" title="Drag to empty space, an input or a timeline"></i>'+
-        (sockets?sockets.map(({ref,index},i)=>port(ref,index,152+i*23)+'<div class="inlet">'+(n.clips?n.clips[index].lane+' · '+fmt(n.clips[index].at/s.p.fps):effects[n.op].ports[index])+'<span>'+E(s.p.nodes.get(ref).label)+'</span></div>').join(''):
+        '<div class="meta">'+E(label(n))+(n.stale?'<strong class="old">Stale</strong>':'')+small(n.type==='image'?'Still':fmt(duration(s.p,n)))+'</div><i class="port out" title="Drag to empty space, an input or a timeline"></i>'+
+        (sockets?sockets.map(({ref,index},i)=>(n.origin?'':port(ref,index,152+i*23))+'<div class="inlet">'+(n.origin?'Original':n.clips?n.clips[index].lane+' · '+fmt(n.clips[index].at/s.p.fps):effects[n.op].ports[index])+'<span>'+E(s.p.nodes.get(ref).label)+'</span></div>').join(''):
           '<div class="inlet">'+n.clips.length+' clips <span>'+new Set(inputs(n)).size+' sources</span></div>')+'</div>'
     }).join('')+'</div>'+pages+'<div class="hint">Double-click to edit &nbsp; · &nbsp; Drag an output to an input or empty space &nbsp; · &nbsp; Scroll to zoom</div></div>'
 }
@@ -136,6 +137,14 @@ export function inspector(s,n){
   if(s.graph){
     content='<canvas id="preview" width="440" height="248"></canvas>'+B('edit',symbol(n),'Open editor','outline wide')
   }
+  if(n.stale) content+='<p class="warn">An edit input has changed. The last result is still visible.</p>'
+  if(n.origin){
+    const uses=consumers(s.p,n.origin.ref)
+    content+=group('External edit','<p>'+E(n.origin.note)+'</p>'+B('compare','Columns2','Compare','outline wide')+
+      (uses.length?B('use','Link2','Use in…','outline wide','Use this result',n.stale):'')+
+      B('view '+n.origin.ref,'CornerDownRight','Open original','wide'))
+  }
+  if(n.type==='image') content+=group('External worker',B('request','ArrowUpRight','Request image edit','wide','Request image edit',n.stale)+B('return','ArrowDownToLine','Import results','wide'))
   if(isEffect(n)){
     content+=group('Inputs',n.refs.map((ref,i)=>'<label>'+effects[n.op].ports[i]+choices(s,n,ref,'data-connect="'+i+'"',['gain','mix'].includes(n.op)?audible:visual)+'</label>').join(''))+group(effects[n.op].title,fields(n))
   }

@@ -63,7 +63,7 @@ export function graphMenu(s,run){
     menu.innerHTML=btn('image','Image','New image')+btn('timeline','Clapperboard','New timeline')+
       btn('import','FolderOpen','Import media')+(src?'<h4>From '+esc(src.label)+'</h4>'+
       compatible(src).map(([op,o])=>btn('addEffect '+op,'Workflow',o.title)).join('')+
-      btn('wrap','Clapperboard','Create timeline from output')+btn('fork','GitFork','Fork'):'')
+      (src.type==='image'&&!src.stale?btn('request','ArrowUpRight','Request image edit'):'')+btn('wrap','Clapperboard','Create timeline from output')+btn('fork','GitFork','Fork'):'')
     document.body.append(menu)
     menu.style.left=clamp(e.clientX,6,innerWidth-menu.offsetWidth-6)+'px'
     menu.style.top=clamp(e.clientY,6,innerHeight-menu.offsetHeight-6)+'px'
