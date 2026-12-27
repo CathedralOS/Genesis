@@ -3,6 +3,7 @@ import {project,write,timeline,effect,effects,placement,appendClip,visual,audibl
 import {parse,ingest,openProject,resetFiles,archive,idFor,pull,accept,commit} from './io.js'
 import {welcome,header,rail,tabs,editor,graph,inspector,description,duration} from './panels.js'
 import {renderer,movie,wav,audioMix} from './render.js'
+import {graphMenu,placeAdded,compatible} from './context.js'
 import {player} from './player.js'
 import {gestures,fit,transform} from './gestures.js'
 
@@ -15,6 +16,7 @@ const field=(label,id,v)=>input(label,id,v,'text','maxlength="160"')
 const title=f=>f.replace(/\.[^.]+$/,'')
 const snapshot=()=>({text:write(s.p),id:s.id,graph:s.graph,clip:s.clip,t:s.t})
 function refresh(){
+  dismissMenu()
   transport.stop()
   const n=current(),app=$('#app')
   if(!s.p){s.observer?.disconnect();app.innerHTML=welcome();document.title='Genesis';return}
@@ -30,7 +32,7 @@ function refresh(){
   if(n&&!s.graph&&!s.tabs.includes(n.id)) s.tabs.push(n.id)
   app.innerHTML=header(s,n)+'<div id="body">'+(s.full?rail(s):'')+'<main>'+
     (s.full&&s.tabs.length?tabs(s):'')+'<div class="view">'+(s.graph?graph(s):editor(s,n))+'</div></main>'+
-    (n?inspector(s,n):'')+'</div><div class="status">'+(LIVE?'Live project':s.full?s.p.nodes.size+' assets':'Single file')+
+    (n?inspector(s,n):s.p.nodes.size?'<aside class="inspector"><section><p>Select an asset to inspect it, or double-click to edit.</p></section></aside>':'')+'</div><div class="status">'+(LIVE?'Live project':s.full?s.p.nodes.size+' assets':'Single file')+
     '<div class="space"></div>'+(s.graph?'Project graph':description(s.p,n))+'</div>'
   if($('#map')) s.pan?transform(s):fit(s)
   if(s.zoom&&$('#picture')&&n.strokes){
@@ -53,17 +55,22 @@ function focus(id,graph=false,clip=0){
   Object.assign(s,{id,graph,clip})
 }
 function start(p,full,id=p.order.at(-1)){
-  Object.assign(s,{p,full,offset:0,scope:p.nodes.size>32?id:null,tabs:[],times:new Map(),t:0,clip:0,undo:[],redo:[],pan:null,zoom:0,id:null,selection:null,dirty:false})
+  Object.assign(s,{p,full,extra:null,offset:0,scope:p.nodes.size>32?id:null,tabs:[],times:new Map(),t:0,clip:0,undo:[],redo:[],pan:null,zoom:0,id:null,selection:null,dirty:false})
   focus(id,full)
   s.draw=renderer(p);refresh()
 }
-function change(edit,after=()=>{}){
+function change(edit,after=()=>{},context){
   const prev=snapshot(),p=structuredClone(s.p)
   edit(p,p.nodes.get(s.id))
+  const placed=placeAdded(s,p,context)
   const next=parse(write(p))
   s.undo.push(prev)
   if(s.undo.length>100) s.undo.shift()
   s.redo=[];s.dirty=true;s.p=next;s.draw=renderer(next)
+  if(placed){
+    s.pan=placed.pan
+    if(s.scope) s.extra={scope:s.scope,boxes:placed.boxes,ids:[...(s.extra?.ids??[]),...placed.added.map(n=>n.id)]}
+  }
   after()
   refresh()
 }
@@ -78,7 +85,7 @@ function undo(from,to){
 function safeToLeave(){
   return !s.dirty||confirm('Leave this document and discard unsaved edits?')
 }
-async function load(list){
+async function load(list,context){
   if(!list.length||s.busy) return
   const opening=list.some(f=>/\.(zip|genesis)$/i.test(f.name))
   s.busy=true
@@ -114,13 +121,13 @@ async function load(list){
         }
       },()=>{
         if(cut){s.clip=current().clips.length-ids.length;s.t=current().clips[s.clip].at/s.p.fps}
-        else{focus(ids.at(-1),true);s.pan=null}
-      })
+        else if(!s.graph){focus(ids.at(-1),true);s.pan=null}
+      },context)
     }
   }finally{s.busy=false}
 }
-function create(op,wrap=false){
-  const fresh=!s.p,src=current()
+function create(op,wrap=false,context){
+  const fresh=!s.p,src=s.p?.nodes.get(context.source??s.id)
   const name=wrap?title(src.label)+' sequence':op==='timeline'?'Untitled timeline':'Untitled image'
   modal(op==='timeline'?'New timeline':'New image',field('Name','name',name)+
     '<div class="pair">'+input('Width','w',op==='timeline'?1280:1920,'number','min="1" max="8192"')+
@@ -133,15 +140,16 @@ function create(op,wrap=false){
       if(fresh){
         p.nodes.set(id,n)
         start(parse(write(p)),false,id)
-      }else change(d=>d.nodes.set(id,n),()=>{focus(id);s.pan=null})
+      }else change(d=>d.nodes.set(id,n),()=>{if(!s.graph){focus(id);s.pan=null}},context)
       dialog.close()
     })
 }
-function addEffect(onClip=false){
-  const owner=current(),n=onClip?s.p.nodes.get(owner.clips[s.clip].ref):owner
-  const options=Object.entries(effects).filter(([op])=>['gain','mix'].includes(op)?audible(n):visual(n))
-  modal('Add operation',select('Operation','effect',options.map(([id,o])=>[id,o.title]),options[0][0])+
-    '<div id="second"></div>'+field('Output name','name',options[0][1].title),'Add operation',()=>{
+function addEffect(onClip=false,context={},op){
+  const owner=current(),n=onClip?s.p.nodes.get(owner.clips[s.clip].ref):s.p.nodes.get(context.source??s.id)
+  const options=compatible(n)
+  op??=options[0][0]
+  modal('Add operation',select('Operation','effect',options.map(([id,o])=>[id,o.title]),op)+
+    '<div id="second"></div>'+field('Output name','name',effects[op].title),'Add operation',()=>{
       const op=value('effect'),id=idFor(s.p,op),refs=[n.id]
       if($('#other')) refs.push(value('other'))
       change((p,cut)=>{
@@ -149,8 +157,8 @@ function addEffect(onClip=false){
         if(onClip) cut.clips[s.clip].ref=id
       },()=>{
         if(onClip&&!s.full) s.full=true
-        focus(id,!onClip);s.pan=null
-      })
+        if(!s.graph){focus(id,!onClip);s.pan=null}
+      },context)
       dialog.close()
     })
   $('#effect').onchange=()=>{
@@ -159,6 +167,7 @@ function addEffect(onClip=false){
     $('#second').innerHTML=effects[op].ports.length===2?
       select(effects[op].ports[1],'other',[...s.p.nodes.values()].filter(op==='mix'?audible:visual).sort((a,b)=>Number(a.id===n.id)-Number(b.id===n.id)).map(m=>[m.id,m.label])):''
   }
+  $('#effect').onchange()
 }
 function insert(ref,lane,at){
   change((p,n)=>n.clips.push(placement(p.nodes.get(ref),at,lane,p.fps)),()=>{s.clip=current().clips.length-1;s.t=at/s.p.fps})
@@ -215,8 +224,9 @@ async function exportFile(){
     download(name+'.webm',blob);dialog.close()
   }
 }
-async function action(command){
-  const [a,id]=command.split(' '),n=current()
+let fileContext
+async function action(command,context={}){
+  const [a,id]=command.split(' '),n=context.source?s.p.nodes.get(context.source):current()
   if(a==='play') return transport.play()
   transport.stop()
   switch(a){
@@ -225,7 +235,7 @@ async function action(command){
       else if(safeToLeave()){s.p=null;s.dirty=false;resetFiles();refresh()}
       break
     case 'close': dialog.close();break
-    case 'open':case 'import':dialog.close();$('#file').click();break
+    case 'open':case 'import':fileContext=context;dialog.close();$('#file').click();break
     case 'folder':$('#folder').click();break
     case 'project':
       modal('New project',field('Project name','name','Untitled'),'Create',()=>{
@@ -240,20 +250,24 @@ async function action(command){
     case 'save':case 'backup':await save(a==='backup');break
     case 'export':await exportFile();break
     case 'create':modal('Create',B('image','Image','New image')+B('timeline','Clapperboard','New timeline')+B('import','FolderOpen','Import media'));break
-    case 'timeline':case 'image':case 'wrap':create(a==='image'?'image':'timeline',a==='wrap');break
-    case 'addEffect':addEffect();break
+    case 'timeline':case 'image':case 'wrap':create(a==='image'?'image':'timeline',a==='wrap',context);break
+    case 'addEffect':addEffect(false,context,id);break
     case 'clipEffect':addEffect(true);break
     case 'extend':
       modal('Use this output',B('addEffect','Workflow','Add operation')+B('wrap','Clapperboard','Create timeline'))
+      for(const item of dialog.querySelectorAll('article button')) item.onclick=e=>{
+        e.stopPropagation()
+        run(item.dataset.do,context)
+      }
       break
     case 'addClip':addClip();break
     case 'undo':undo(s.undo,s.redo);break
     case 'redo':undo(s.redo,s.undo);break
     case 'scope':
-      s.offset=s.graph?0:Math.floor(s.clip/6)*6
+      s.extra=null;s.offset=s.graph?0:Math.floor(s.clip/6)*6
       s.scope=s.graph&&s.scope===s.id?null:s.id;s.pan=null;focus(s.id,true);refresh();break
     case 'prevPage':case 'nextPage':
-      s.offset+=a==='prevPage'?-6:6;s.pan=null;refresh();break
+      s.extra=null;s.offset+=a==='prevPage'?-6:6;s.pan=null;refresh();break
     case 'whole':s.scope=null;s.pan=null;refresh();break
     case 'map':
       if(s.scope&&!s.graph){s.scope=s.id;s.offset=Math.floor(s.clip/6)*6;s.pan=null}
@@ -270,7 +284,9 @@ async function action(command){
     case 'fork':
       modal(a==='fork'?'Fork':'Rename',field('Name','name',n.label+(a==='fork'?' copy':'')),a==='fork'?'Fork':'Rename',()=>{
         const key=a==='fork'?idFor(s.p,n.op):n.id
-        change((p,n)=>p.nodes.set(key,{...n,id:key,label:value('name'),pos:undefined}),()=>{focus(key,s.graph);s.pan=null})
+        change(p=>p.nodes.set(key,{...n,id:key,label:value('name'),pos:a==='fork'?undefined:n.pos}),()=>{
+          if(!s.graph){focus(key);s.pan=null}
+        },{source:n.id})
         dialog.close()
       });break
     case 'delete':
@@ -310,7 +326,8 @@ async function action(command){
       },()=>s.clip++);break
   }
 }
-function run(command){action(command).catch(error)}
+function run(command,context){action(command,context).catch(error)}
+const dismissMenu=graphMenu(s,run)
 document.onclick=e=>{
   const b=e.target.closest('[data-do],[data-open]')
   if(b) run(b.dataset.do||'view '+b.dataset.open)
@@ -330,7 +347,7 @@ document.onchange=e=>{
   const el=e.target,k=el.dataset.range
   try{
     if(el.id==='color'){s.tool='brush';refresh()}
-    if(el.files){load([...el.files]).catch(error);el.value='';return}
+    if(el.files){load([...el.files],fileContext).catch(error);fileContext=undefined;el.value='';return}
     if(el.dataset.connect!=null) change((p,n)=>rewire(p,n,+el.dataset.connect,el.value))
     if(k&&k!=='width') change((p,n)=>{(n.clips?n.clips[s.clip]:n)[k]=+el.value})
   }catch(ex){error(ex);refresh()}
@@ -360,7 +377,7 @@ gestures(s,{refresh,focus,change,load,transport,insert,run})
 if(LIVE){
   let pulling=false
   const update=async()=>{
-    if(pulling||s.busy||s.dirty||dialog.open||s.play||s.pointer) return
+    if($('#context')||pulling||s.busy||s.dirty||dialog.open||s.play||s.pointer) return
     pulling=true
     const before=s.p
     try{
@@ -370,7 +387,7 @@ if(LIVE){
       if(!before) start(next.p,true)
       else{
         s.p=next.p;s.draw=renderer(s.p);s.undo=[];s.redo=[];s.pan=null
-        if(!current()) focus(s.p.order.at(-1),true)
+        if(s.id&&!current()) focus(undefined,true)
         refresh();notify('Updated from disk')
       }
     }catch(e){error(e)}finally{pulling=false}

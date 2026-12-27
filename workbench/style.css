@@ -152,3 +152,10 @@ body.drop:after{content:'Drop to import';display:grid;place-items:center;positio
 @media(max-width:1040px){.rail{width:165px}.inspector{width:222px}.inspector section{padding:11px}.toolbar b{max-width:120px}.hint{display:none}header button{max-width:20vw}}
 @media(max-width:780px){.art{opacity:.15}.rail{width:57px;padding:8px 4px}.rail span,.rail .search,.tree h4,.rail .row button:first-child,.brand svg+span{display:none}.rail button,.tree button{justify-content:center}.inspector{width:185px}.tools button{font-size:10px}.toolbar button span,header button:not(.brand) span,.bar button span{display:none}.toolbar,.bar,header{gap:2px;padding-inline:5px}.toolbar b{max-width:75px}.toolbar em{display:none}.transport{gap:3px;padding-inline:4px}.transport code{font-size:9px}.openers button{padding-inline:8px}.pair{grid-template-columns:1fr}}
 .pages{position:absolute;left:12px;top:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;font-size:12px}
+#context{position:fixed;z-index:8;width:244px;padding:5px;overflow:auto;max-height:calc(100dvh - 12px);border-radius:9px;border:1px solid #424348;background:#222327;box-shadow:0 14px 38px #0009}
+#context button{width:100%;justify-content:flex-start;gap:12px;text-align:left}
+#context button:focus:not(:focus-visible){outline:none}
+#context button svg{color:var(--low)}
+#context h4{border-top:1px solid #3e3e43;padding:12px 9px 3px;margin:5px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.view:has(.empty){justify-content:center}
+.view .empty{margin:0;flex:1;align-content:center}

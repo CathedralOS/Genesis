@@ -16,11 +16,13 @@ Ctrl Z and Ctrl Shift Z undo and redo. **Save copy** downloads a rendered file. 
 
 Start with **New project**, open multiple files together, or reopen a Genesis ZIP. Unpacked projects can be opened with **Open project folder**. The standalone page holds edits in memory until you download a ZIP with **Save project**. Use the folder workflow for larger projects.
 
+Right-click the canvas to create or import a source. Right-click an asset to see compatible operations, fork it or build a timeline from its output. Adding nodes in the graph preserves your selection and viewport. Double-click a new node to enter its editor.
+
 The graph shows dependencies. Each operation has a named output that can be reused in other graphs or placed on a timeline. A timeline owns its tracks and placements and produces an output just like any other source. The UI and renderer use the same references.
 
 1. Double-click a source to edit it. Escape returns to the graph. Click a tab to return to an editor.
 2. With an image selected, choose **Create timeline**. Drop a voice recording onto that timeline. The first audio clip starts at the beginning of A1. Each subsequent import appends on its own track.
-3. Choose **Operation**, set up a color grade, then **Create timeline** again. The outer timeline now plays the graded inner timeline, including its sound.
+3. Choose **Operation**, set up a color grade, then **Create timeline** again. Double-click the new timeline. It plays the graded inner timeline, including its sound.
 4. Fork the grade and change its settings. Drag its output onto a clip input in the graph to switch just that use. Drag to empty space to extend the graph. Drag onto a timeline node to append a clip.
 5. Choose **Focus connections** to see direct inputs and consumers. Timelines with more than six clips group repeated references in the overview. Focus exposes individual placements in pages, starting at the selected clip when entered from an editor.
 
