@@ -44,13 +44,8 @@ machine build(
     let window: DependencyDescription = |dependency|::from_source(Source::Bundled { name: "window" });
     _ = |dependency|::add(builder, window, @allowed[..]);
 
-    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../image" }));
-    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../../Manuscript" }));
-    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../../Manuscript/software" }));
-    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../../Illumination" }));
+    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../retouch" }));
     _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../../Scribe" }));
-    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../../omega-prism/codecs/image/png" }));
-    _ = Build::dependency(builder, |dependency|::from_source(Source::Path { location: "../../omega-prism/frame" }));
     Build::bind(builder, linux_x86_64::ProgramEntry, |app|::main);
     Build::bind(builder, linux_arm64::ProgramEntry, |app|::main);
     Build::bind(builder, windows_x86_64::ProgramEntry, |app|::main);

@@ -1,0 +1,183 @@
+// One WASI instance owns one editor. The browser transports bytes and events.
+// Input is a little-endian size triple, filename, font, PNG, then 16-byte events.
+// Output packets have a 12-byte header (kind, size, dirty) followed by RGBA or PNG.
+use {omega}/language/core/authority/process_authority.omg as io;
+use {omega}/language/core/numeric/numeric_conversion.omg as cv;
+use {system}/console/console.omg;
+use {system}/filesystem/filesystem.omg as fs;
+use {system}/virtual_memory/pages.omg;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {genesis_image}/words.omg as word;
+use {genesis_retouch}/document.omg;
+use {genesis_retouch}/scene.omg;
+use {genesis_retouch}/view.omg;
+use {genesis_retouch}/png.omg;
+use {scribe}/font.omg;
+
+machine read(dst: @mutable [u8], at: u64) -> bool8 terminates? blocks? reaches |io|::StandardInput {
+    let n: u64 = match at < dst.length {
+        true -> match blocks? |console|::Console::read_stdin_bytes(@mutable dst[at..]) {
+            |fs|::IoResult::Ok { count } -> count,
+            _ -> 0u64
+        },
+        false -> 0u64
+    };
+    transition {
+        at == dst.length -> true,
+        at < dst.length && n > 0u64 && n <= dst.length-at -> blocks? read(dst,at+n),
+        _ -> false
+    }
+}
+
+machine send(kind: u32, body: @[u8], dirty: bool8) reaches |io|::StandardOutput {
+    mutable header: [u8; 12];
+    |word|::put(@mutable header[..],0u64,kind as u64);
+    |word|::put(@mutable header[..],4u64,body.length);
+    |word|::put(@mutable header[..],8u64,match dirty { true -> 1u64, false -> 0u64 });
+    _ = |console|::Console::write_stdout_bytes(@header[..]);
+    _ = |console|::Console::write_stdout_bytes(body);
+}
+
+machine event(bytes: @[u8]) -> |scene|::Event {
+    let bits: u64 = |word|::get(bytes,12u64);
+    |scene|::Event {
+        x: |cv|::narrow_u64_to_i32_saturating(|word|::get(bytes,0u64)) -% 1,
+        y: |cv|::narrow_u64_to_i32_saturating(|word|::get(bytes,4u64)) -% 1,
+        key: |cv|::narrow_u64_to_u32_wrapping(|word|::get(bytes,8u64)),
+        down: (bits & 1u64) != 0u64, ctrl: (bits & 2u64) != 0u64,
+        shift: (bits & 4u64) != 0u64, cancel: (bits & 8u64) != 0u64
+    }
+}
+
+machine run(doc: @mutable |document|::Document, state: @mutable |scene|::State,
+    path: @[u8], bytes: @[u8], face: |font|::Face, image: @mutable [u8],
+    screen: @mutable [u8], raw: @mutable [u8], packed: @mutable [u8], e: |scene|::Event)
+    terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    let f: |scene|::Frame = |scene|::update(state,doc,image,e);
+    match f.action != 0u32 {
+        true -> {
+            let n: u64 = |png|::encode(doc,image,raw,packed,f.action == |scene|::MASK);
+            match n > 0u64 && n <= packed.length {
+                true -> {
+                    send(f.action,@packed[..n],doc.changed);
+                    state.status = 4u32;
+                    match f.action == |scene|::EXPORT {
+                        true -> { doc.saved_cursor = doc.cursor; doc.changed = false; },
+                        false -> {}
+                    };
+                },
+                false -> { state.status = 2u32; }
+            };
+        },
+        false -> {}
+    };
+    let ok: bool8 = |view|::frame(screen,state,@f,doc,@image[..],path,bytes,face);
+    match ok { true -> send(0u32,@screen[..],doc.changed), false -> {} };
+    mutable next: [u8; 16];
+    let more: bool8 = ok && blocks? read(@mutable next[..],0u64);
+    let input: |scene|::Event = event(@next[..]);
+    transition {
+        more -> blocks? run(doc,state,path,bytes,face,image,screen,raw,packed,input),
+        _ -> {}
+    }
+}
+
+machine start(doc: @mutable |document|::Document, path: @[u8], bytes: @[u8], src: @[u8],
+    image: @mutable [u8], screen: @mutable [u8], raw: @mutable [u8], packed: @mutable [u8])
+    terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput {
+    let face: |font|::Face = |font|::open(bytes);
+    mutable state: |scene|::State;
+    state.base = path.length;
+    let ok: bool8 = face.valid && |png|::decode(doc,image,src,raw,packed);
+    transition {
+        ok -> blocks? run(doc,@mutable state,path,bytes,face,image,screen,raw,packed,|scene|::Event { .. }),
+        _ -> {}
+    }
+}
+// Storage is released when the host ends the input stream.
+machine allocate_image(doc: @mutable |document|::Document, path: @[u8], bytes: @[u8], src: @[u8])
+    terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput + |vm|::OsPageMemory {
+    let n: u64 = doc.first +% 16777216u64;
+    match |pages|::allocate_zeroed::<u8>(n) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> {},
+        |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+            mutable buf: |pages|::PageBuffer<u8> = move storage;
+            blocks? allocate_screen(doc,path,bytes,src,|pages|::as_mut_slice(@mutable buf));
+            |pages|::release_plain::<u8>(move buf);
+        }
+    };
+}
+
+machine allocate_screen(doc: @mutable |document|::Document, path: @[u8], bytes: @[u8], src: @[u8], image: @mutable [u8])
+    terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput + |vm|::OsPageMemory {
+    let n: u64 = 2937600u64;
+    match |pages|::allocate_zeroed::<u8>(n) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> {},
+        |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+            mutable buf: |pages|::PageBuffer<u8> = move storage;
+            blocks? allocate_raw(doc,path,bytes,src,image,|pages|::as_mut_slice(@mutable buf));
+            |pages|::release_plain::<u8>(move buf);
+        }
+    };
+}
+
+machine allocate_raw(doc: @mutable |document|::Document, path: @[u8], bytes: @[u8], src: @[u8], image: @mutable [u8], screen: @mutable [u8])
+    terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput + |vm|::OsPageMemory {
+    let n: u64 = 65536u64 +% 6u64 *% doc.w *% doc.h;
+    match |pages|::allocate_zeroed::<u8>(n) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> {},
+        |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+            mutable buf: |pages|::PageBuffer<u8> = move storage;
+            blocks? allocate_packed(doc,path,bytes,src,image,screen,|pages|::as_mut_slice(@mutable buf));
+            |pages|::release_plain::<u8>(move buf);
+        }
+    };
+}
+
+machine allocate_packed(doc: @mutable |document|::Document, path: @[u8], bytes: @[u8], src: @[u8], image: @mutable [u8], screen: @mutable [u8], raw: @mutable [u8])
+    terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput + |vm|::OsPageMemory {
+    let n: u64 = match src.length > raw.length { true -> src.length, false -> raw.length };
+    match |pages|::allocate_zeroed::<u8>(n) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> {},
+        |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+            mutable buf: |pages|::PageBuffer<u8> = move storage;
+            blocks? start(doc,path,bytes,src,image,screen,raw,|pages|::as_mut_slice(@mutable buf));
+            |pages|::release_plain::<u8>(move buf);
+        }
+    };
+}
+
+machine load(data: @mutable [u8], path: u64, end: u64)
+    terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput + |vm|::OsPageMemory {
+    let ok: bool8 = blocks? read(data,0u64);
+    match ok && path < end && end < data.length {
+        true -> {
+            mutable doc: |document|::Document = |png|::inspect(@data[end..]);
+            match doc.first > 0u64 && doc.first <= 436207632u64 {
+                true -> blocks? allocate_image(@mutable doc,@data[..path],@data[path..end],@data[end..]),
+                false -> {}
+            };
+        },
+        false -> {}
+    };
+}
+
+public machine main()
+    terminates? blocks? reaches |io|::StandardInput + |io|::StandardOutput + |vm|::OsPageMemory {
+    mutable header: [u8; 12];
+    let ok: bool8 = blocks? read(@mutable header[..],0u64);
+    let name: u64 = |word|::get(@header[..],0u64);
+    let font_size: u64 = |word|::get(@header[..],4u64);
+    let file: u64 = |word|::get(@header[..],8u64);
+    match ok && name <= 4096u64 && font_size <= 2097152u64 && file > 0u64 && file <= 268435456u64 {
+        true -> match |pages|::allocate_zeroed::<u8>(name+font_size+file) {
+            |pages|::ZeroedAllocation::<u8>::Failed -> {},
+            |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+                mutable buf: |pages|::PageBuffer<u8> = move storage;
+                blocks? load(|pages|::as_mut_slice(@mutable buf),name,name+font_size);
+                |pages|::release_plain::<u8>(move buf);
+            }
+        },
+        false -> {}
+    };
+}

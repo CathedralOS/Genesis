@@ -49,6 +49,7 @@ machine message(p: @mutable |paint|::Painter, s: |draw|::Surface, state: @|scene
     let n: u64 = state.saved;
     let ok: bool8 = match {
         state.close_pending -> |paint|::text(p,bar,"Unsaved edits. Close again to discard, or export a PNG.",355,662,14u64,GOLD),
+        state.status == 4u32 -> |paint|::text(p,bar,"PNG sent to browser downloads.",355,662,14u64,GOLD),
         state.status == 3u32 -> |paint|::text(p,bar,"History full. Stroke cancelled. Export to continue in a new image.",355,662,14u64,GOLD),
         state.status == 2u32 -> |paint|::text(p,bar,"Export failed. Check folder permissions and available space.",355,662,14u64,GOLD),
         state.status == 1u32 && n <= path.length && n >= 14u64 ->

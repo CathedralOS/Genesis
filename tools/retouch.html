@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genesis · Retouch</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:#101114;color:#f1f2f5;display:grid;place-items:center;font:15px system-ui,sans-serif}
+main{position:relative;width:min(100%,158.82dvh,1320px);aspect-ratio:1080/680;container-type:inline-size;background:#202227;box-shadow:0 15px 55px #0006}
+canvas{display:block;width:100%;touch-action:none}
+label{position:absolute;top:2.2%;left:74.45%;width:9.45%;height:5.3%;display:grid;place-items:center;cursor:pointer;border-radius:.65cqw;background:#2c2f36;font-size:1.32cqw}
+label:hover,label:focus-within{background:#414650}
+label input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+aside{position:absolute;inset:0;display:grid;place-content:center;text-align:center;background:#202227;color:#b9bec9;padding:8%}
+aside[hidden],label[hidden]{display:none}
+aside strong{display:block;font-size:3cqw;color:white;font-weight:500;margin-bottom:1cqw}
+aside label{position:relative;top:auto;left:auto;width:fit-content;margin:3cqw auto 0;padding:1cqw 2cqw;height:auto;background:#ffba63;color:#101114}
+aside label:hover{background:#ffce90}
+main.drag{outline:3px dashed #ffba63;outline-offset:-6px}
+output{position:absolute;bottom:9%;left:50%;transform:translateX(-50%);background:#2c2f36;color:white;padding:12px 18px;border-radius:8px;box-shadow:0 4px 20px #0006}
+output:empty{display:none}
+</style>
+<main>
+<canvas width="1080" height="680" aria-label="Genesis image editor. E erase, R restore, H pan, O original, M inverse alpha, Control S export."></canvas>
+<aside><strong>Genesis</strong><span>Loading the editor…</span><label for="file" hidden>Open PNG</label></aside>
+<label id="open" hidden>Open<input type="file" id="file" accept="image/png,.png" aria-label="Open PNG"></label>
+<output role="status"></output>
+</main>
+<script id="host" type="text/plain">
+// The worker only transports WASI streams. Omega owns the editor and all pixels.
+let exports, header, packet, cursor, stack, source, pos=0
+function io(fd,vec,n,written) {
+  if(n!==1) throw Error('Unexpected WASI vector')
+  const mem=new DataView(exports.memory.buffer)
+  const start=mem.getUint32(vec,true), size=mem.getUint32(vec+4,true)
+  const bytes=new Uint8Array(mem.buffer,start,size)
+  let count=size
+  if(fd===0) {
+    // Suspend only at the input boundary. The editor has already allocated
+    // its document before it asks for the first pointer or keyboard event.
+    if(exports.asyncify_get_state()===2)exports.asyncify_stop_rewind()
+    if(pos===source.length){
+      if(!stack){
+        stack=exports.memory.grow(1)*65536
+        new Uint32Array(exports.memory.buffer,stack,2).set([stack+8,stack+65536])
+      }
+      exports.asyncify_start_unwind(stack)
+      return 0
+    }
+    count=Math.min(size,source.length-pos)
+    bytes.set(source.subarray(pos,pos+count));pos+=count
+  } else if(!header) {
+    if(size!==12) throw Error('Invalid Omega packet')
+    header=[0,4,8].map(i=>mem.getUint32(start+i,true))
+    packet=new Uint8Array(header[1]);cursor=0
+  } else {
+    const [kind,length,dirty]=header
+    packet.set(bytes,cursor);cursor+=size
+    if(cursor===length){
+      postMessage({kind,dirty,data:packet},[packet.buffer]);header=null
+    }
+  }
+  mem.setUint32(written,count,true)
+  return 0
+}
+onmessage=async({data})=>{
+  try {
+    if(!exports){
+      const wasi={fd_read:io,fd_write:io}
+      const instance=await WebAssembly.instantiate(data.module,{wasi_snapshot_preview1:wasi})
+      exports=instance.exports
+      source=data.input
+    }else{
+      exports.asyncify_start_rewind(stack)
+      source=data;pos=0
+    }
+    exports._start()
+    if(exports.asyncify_get_state()===1){exports.asyncify_stop_unwind();return}
+    postMessage({error:'Could not open that PNG. Check the file, dimensions and bit depth.'})
+  } catch(e) { postMessage({error:e.message}) }
+}
+</script>
+<script>
+'use strict'
+const $=q=>document.querySelector(q)
+const main=$('main'), canvas=$('canvas'), ctx=canvas.getContext('2d',{alpha:false})
+const openFile=$('#file'), workerURL=URL.createObjectURL(new Blob([$('#host').textContent],{type:'text/javascript'}))
+const unpack=async data=>new Uint8Array(await new Response(
+  new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))
+).arrayBuffer())
+const words=(...v)=>new Uint8Array(new Uint32Array(v).buffer)
+let moduleWasm,font,active,pending,timer,dirty=false,down=false,x=-1,y=-1,busy=false
+const queue=[]
+function notify(message){
+  $('output').textContent=message
+  clearTimeout(timer)
+  timer=setTimeout(()=>$('output').textContent='',5000)
+}
+function welcome(message){
+  $('aside span').textContent=message
+  $('aside label').hidden=false
+  $('aside').hidden=false
+}
+function download(bytes,name) {
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([bytes],{type:'image/png'}))
+  a.download=name
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+function flush(){
+  if(active&&!busy&&queue.length){busy=true;active.postMessage(queue.shift().bytes)}
+}
+function input(key=0,ctrl=false,shift=false,cancel=false,motion=false){
+  if(!active||pending)return
+  if(motion&&queue.at(-1)?.motion)queue.pop()
+  queue.push({motion,bytes:words(x+1,y+1,key,+down|ctrl<<1|shift<<2|cancel<<3)})
+  flush()
+}
+async function load(file) {
+  if(!file||pending||!moduleWasm)return
+  if(!file.size)return notify('Choose a non-empty PNG.')
+  if(file.size>268435456)return notify('The PNG exceeds 256 MiB.')
+  if((dirty||down)&&!confirm('Open another image and discard unsaved edits?'))return
+  notify('')
+  const worker=pending=new Worker(workerURL)
+  const fail=message=>{
+    worker.terminate()
+    if(pending===worker)pending=null
+    if(active===worker)active=null
+    if(active){cancel();notify(message)}
+    else welcome(message)
+  }
+  worker.onerror=e=>fail(e.message||'Cannot start the local worker.')
+  worker.onmessage=({data:{kind,dirty:changed,data,error}})=>{
+    if(error)return fail(error)
+    if(kind!==0)return download(data,file.name+(kind===1?'.edit.png':'.mask.png'))
+    if(worker===pending){
+      active?.terminate();active=worker;pending=null;down=false;queue.length=0
+      $('aside').hidden=true;$('#open').hidden=false
+      document.title=file.name+' · Genesis'
+    }
+    if(worker!==active)return
+    dirty=Boolean(changed)
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(data.buffer),1080,680),0,0)
+    busy=false;flush()
+  }
+  try{
+    const name=new TextEncoder().encode(file.name)
+    const blob=new Blob([words(name.length,font.length,file.size),name,font,file])
+    const input=new Uint8Array(await blob.arrayBuffer())
+    worker.postMessage({input,module:moduleWasm},[input.buffer])
+  }catch(e){fail(e.message)}
+}
+openFile.onchange=()=>{load(openFile.files[0]);openFile.value=''}
+window.ondragover=e=>{e.preventDefault();main.classList.add('drag')}
+window.ondragleave=()=>main.classList.remove('drag')
+window.ondrop=e=>{e.preventDefault();main.classList.remove('drag');load(e.dataTransfer.files[0])}
+window.addEventListener('paste',e=>load(e.clipboardData?.files[0]))
+function pointer(e){
+  if(!e.isPrimary||pending||e.type==='pointerdown'&&e.button!==0)return
+  const box=canvas.getBoundingClientRect()
+  x=Math.max(-1,Math.min(1080,Math.floor((e.clientX-box.left)*1080/box.width)))
+  y=Math.max(-1,Math.min(680,Math.floor((e.clientY-box.top)*680/box.height)))
+  if(e.type==='pointerdown'){canvas.setPointerCapture(e.pointerId);down=true}
+  if(e.type==='pointerup')down=false
+  input(0,false,false,false,e.type==='pointermove')
+}
+canvas.onpointermove=canvas.onpointerdown=canvas.onpointerup=pointer
+canvas.onpointerleave=()=>{if(!down){x=y=-1;input()}}
+function cancel(){down=false;input(0,false,false,true)}
+canvas.onpointercancel=window.onblur=cancel
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
+const keys={KeyE:8,KeyH:11,KeyM:16,KeyO:18,KeyR:21,KeyS:22,KeyY:28,KeyZ:29,Digit0:39,Enter:40,Escape:41,Tab:43,Minus:45,Equal:46,BracketLeft:47,BracketRight:48,ArrowRight:79,ArrowLeft:80}
+window.onkeydown=e=>{
+  const ctrl=e.ctrlKey||e.metaKey,key=keys[e.code]
+  if(ctrl&&e.code==='KeyO'){e.preventDefault();openFile.click();return}
+  if(!active||!key||e.altKey||ctrl&&![22,28,29].includes(key))return
+  e.preventDefault()
+  if(key===41)cancel();else if(!(e.repeat&&ctrl&&key===22))input(key,ctrl,e.shiftKey)
+}
+async function boot(){
+  const sample='IMAGE_PAYLOAD'
+  ;[moduleWasm,font]=await Promise.all([unpack('WASM_PAYLOAD').then(bytes=>WebAssembly.compile(bytes)),unpack('FONT_PAYLOAD')])
+  if(sample)await load(new File([await unpack(sample)],'Example.png'))
+  else welcome('Drop a PNG here or paste an image to begin.')
+}
+boot().catch(e=>{$('aside span').textContent=e.message})
+</script>
+<!--
+Copyright: Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved.
+ Bitstream Vera is a trademark of Bitstream, Inc.
+ DejaVu changes are in public domain.
+License: bitstream-vera
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of the fonts accompanying this license ("Fonts") and associated
+ documentation files (the "Font Software"), to reproduce and distribute the
+ Font Software, including without limitation the rights to use, copy, merge,
+ publish, distribute, and/or sell copies of the Font Software, and to permit
+ persons to whom the Font Software is furnished to do so, subject to the
+ following conditions:
+ .
+ The above copyright and trademark notices and this permission notice shall
+ be included in all copies of one or more of the Font Software typefaces.
+ .
+ The Font Software may be modified, altered, or added to, and in particular
+ the designs of glyphs or characters in the Fonts may be modified and
+ additional glyphs or characters may be added to the Fonts, only if the fonts
+ are renamed to names not containing either the words "Bitstream" or the word
+ "Vera".
+ .
+ This License becomes null and void to the extent applicable to Fonts or Font
+ Software that has been modified and is distributed under the "Bitstream
+ Vera" names.
+ .
+ The Font Software may be sold as part of a larger software package but no
+ copy of one or more of the Font Software typefaces may be sold by itself.
+ .
+ THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT,
+ TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL BITSTREAM OR THE GNOME
+ FOUNDATION BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING
+ ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES,
+ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+ THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE
+ FONT SOFTWARE.
+ .
+ Except as contained in this notice, the names of Gnome, the Gnome
+ Foundation, and Bitstream Inc., shall not be used in advertising or
+ otherwise to promote the sale, use or other dealings in this Font Software
+ without prior written authorization from the Gnome Foundation or Bitstream
+ Inc., respectively. For further information, contact: fonts at gnome dot
+ org.
+-->
+</html>
