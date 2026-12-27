@@ -1,6 +1,6 @@
 // Half-open intervals. Split and slip never change the source file.
 // The same clip edit command is used for the drag preview and the commit.
-use words.omg as word;
+use {genesis_image}/words.omg as word;
 
 machine interval(data: @mutable [u8], at: u64, first: u64, length: u64)
 requires at <= 8589934590u64 && first <= 8589934590u64 && length <= 8589934590u64 {

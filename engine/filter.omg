@@ -1,7 +1,7 @@
 // The native application doubles as a streaming RGBA8 filter. With no
 // arguments it serves the same packet contract as the WASI entry point.
 use main.omg as engine;
-use words.omg as word;
+use {genesis_image}/words.omg as word;
 use {system}/arguments/arguments.omg as args;
 use {system}/console/console.omg as console;
 use {system}/filesystem/filesystem.omg as fs;

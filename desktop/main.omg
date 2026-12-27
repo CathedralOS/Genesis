@@ -1,0 +1,102 @@
+use {omega}/language/core/authority/filesystem_authority.omg as fs;
+use {omega}/language/core/authority/native_execution_authority.omg as native_exec;
+use {omega}/language/core/authority/presentation_authority.omg as presentation;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/process/process_exit.omg as process;
+use {omega}/language/core/authority/time_authority.omg as time;
+use {omega}/language/core/memory/unsafe.omg;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {system}/virtual_memory/pages.omg;
+use codec.omg;
+use document.omg;
+use {system}/console/console.omg;
+use files.omg;
+use host.omg as window_host;
+
+machine open(src: @[u8], path: @mutable [u8], base: u64, font: @[u8], test: bool8) -> i32
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    mutable doc: |document|::Document = |codec|::inspect(src);
+    let code: i32 = match doc.first > 0u64 && doc.first <= 436207632u64 {
+        false -> 3,
+        true -> match |pages|::allocate_zeroed::<u8>(doc.first+16777216u64) {
+            |pages|::ZeroedAllocation::<u8>::Failed -> 4,
+            |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+                mutable arena: |pages|::PageBuffer<u8> = move storage;
+                let data: @mutable [u8] = |pages|::as_mut_slice(@mutable arena);
+                let loaded: u64 = blocks? |codec|::transfer(@doc,data,src,0u32,path,base);
+                let result: i32 = match loaded == 1u64 {
+                    true -> blocks? |window_host|::launch(@mutable doc,data,path,base,font,test),
+                    false -> 3
+                };
+                |pages|::release_plain::<u8>(move arena);
+                result
+            }
+        }
+    };
+    code
+}
+
+machine load(path: @mutable [u8], base: u64, font: @[u8], test: bool8) -> i32
+requires base <= path.length
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    let n: u64 = blocks? |files|::size(@path[..base]);
+    let code: i32 = match n > 0u64 && n <= 268435456u64 {
+        false -> 2,
+        true -> match |pages|::allocate_zeroed::<u8>(n) {
+            |pages|::ZeroedAllocation::<u8>::Failed -> 4,
+            |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+                mutable file: |pages|::PageBuffer<u8> = move storage;
+                let src: @mutable [u8] = |pages|::as_mut_slice(@mutable file);
+                let ok: bool8 = blocks? |files|::load(@path[..base],src,n);
+                let result: i32 = match ok && n <= src.length {
+                    true -> blocks? open(@src[..n],path,base,font,test),
+                    false -> 2
+                };
+                |pages|::release_plain::<u8>(move file);
+                result
+            }
+        }
+    };
+    code
+}
+
+public machine main()
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    mutable path: [u8; 4120];
+    mutable font_path: [u8; 4096];
+    mutable face: [u8; 2097152];
+    mutable flag: [u8; 20];
+    let base: u64 = |files|::argument(1u64,@mutable path[..4096u64]);
+    let length: u64 = |files|::argument(2u64,@mutable font_path[..]);
+    let extra: u64 = |files|::argument(3u64,@mutable flag[..]);
+    let test: bool8 = extra == 6u64 && flag[0] == 45u8 && flag[1] == 45u8 && flag[2] == 116u8
+        && flag[3] == 101u8 && flag[4] == 115u8 && flag[5] == 116u8;
+    let code: i32 = match base > 0u64 && base <= 4096u64 && length > 0u64 && length <= 4096u64 && (test || extra == 0u64) {
+        true -> {
+            let font: @[u8] = @font_path[..length];
+            let size: u64 = blocks? |files|::size(font);
+            match size > 0u64 && size <= 2097152u64 && blocks? |files|::load(font,@mutable face[..],size) {
+                true -> blocks? load(@mutable path[..],base,@face[..size],test),
+                false -> 5
+            }
+        },
+        false -> 1
+    };
+    match code != 0 {
+        true -> {
+            match code {
+                1 -> { _ = |console|::Console::write_stdout_bytes("Usage: genesis image.png font.ttf [--test]\n"); },
+                2 -> { _ = |console|::Console::write_stdout_bytes("Cannot read input or file exceeds 256 MiB.\n"); },
+                3 -> { _ = |console|::Console::write_stdout_bytes("Expected a valid PNG up to 8 bits per channel, 8192 px per side and 32 megapixels.\n"); },
+                4 -> { _ = |console|::Console::write_stdout_bytes("Cannot allocate document.\n"); },
+                5 -> { _ = |console|::Console::write_stdout_bytes("Cannot load TrueType font.\n"); },
+                _ -> { _ = |console|::Console::write_stdout_bytes("Window, rendering or replay failed.\n"); }
+            };
+            |process|::ProcessExit::exit_process(code);
+        },
+        false -> {}
+    };
+}

@@ -1,0 +1,190 @@
+use {omega}/language/core/authority/filesystem_authority.omg as fs;
+use {omega}/language/core/authority/native_execution_authority.omg as native_exec;
+use {omega}/language/core/authority/presentation_authority.omg as presentation;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/process/process_exit.omg as process;
+use {omega}/language/core/authority/time_authority.omg as time;
+use {omega}/language/core/memory/unsafe.omg;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {system}/virtual_memory/pages.omg;
+use codec.omg;
+use document.omg;
+use {window}/window.omg as api;
+use {window}/input.omg;
+use {scribe}/font.omg;
+use scene.omg;
+use view.omg as render;
+
+// Floor the native subpixel coordinate. Outside the canvas only the direction
+// matters for dragging beyond the last pixel.
+machine coordinate(v: f64, low: i32, high: i32) -> i32 terminates? {
+    let mid: i32 = (low +% high) / 2;
+    transition {
+        high <= low +% 1 -> low,
+        v < (mid as f64) -> coordinate(v, low, mid),
+        _ -> coordinate(v, mid, high)
+    }
+}
+
+machine translate(e: @|api|::Event, prev: |scene|::Event) -> |scene|::Event terminates? {
+    let button: bool8 = e.kind == |input|::BUTTON && e.input.button == |input|::LEFT;
+    let pointer: bool8 = button || e.kind == |input|::MOTION;
+    let lost: bool8 = e.kind == |input|::CANCEL || e.kind == |input|::CAPTURE_LOST
+        || (e.kind == |input|::FOCUS && !e.input.focused);
+    let press: bool8 = e.kind == |input|::KEY && e.input.pressed;
+    let x: i32 = match pointer { true -> coordinate(e.input.horizontal,-1,1081), false -> prev.x };
+    let y: i32 = match pointer { true -> coordinate(e.input.vertical,-1,681), false -> prev.y };
+    let down: bool8 = match button { true -> e.input.pressed, false -> prev.down && !lost };
+    let key: u32 = match press { true -> e.input.physical, false -> 0u32 };
+    |scene|::Event { x: x, y: y, down: down, key: key, ctrl: (e.input.modifiers & (|input|::CONTROL | |input|::SUPER)) != 0u32,
+        shift: (e.input.modifiers & |input|::SHIFT) != 0u32, cancel: lost || key == 41u32 }
+}
+
+// WindowHost takes packed RGB words. Only the presenter knows this format.
+machine pack(bytes: @[u8], words: @mutable [u32], i: u64) terminates? {
+    let k: u64 = i *% 4u64;
+    let green: u64 = k +% 1u64;
+    let blue: u64 = k +% 2u64;
+    let more: bool8 = i < words.length && k < bytes.length && green < bytes.length && blue < bytes.length;
+    match i < words.length && k < bytes.length && green < bytes.length && blue < bytes.length {
+        true -> {
+            words[i] = ((bytes[k] as u32) << 16u32) | ((bytes[green] as u32) << 8u32) | (bytes[blue] as u32);
+        },
+        false -> {}
+    };
+    transition { more -> pack(bytes,words,i +% 1u64), _ -> {} }
+}
+
+
+machine step(doc: @mutable |document|::Document, screen: @mutable [u8], display: @mutable [u32], image: @mutable [u8],
+    path: @mutable [u8], base: u64, font_bytes: @[u8], face: |font|::Face, state: @mutable |scene|::State,
+    event: |scene|::Event) -> bool8
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    let frame: |scene|::Frame = |scene|::update(state,doc,image,event);
+    match frame.action != 0u32 {
+        true -> {
+            let saved: u64 = blocks? |codec|::transfer(doc,image,"",frame.action,path,base);
+            state.saved = saved;
+            state.status = match saved > 0u64 { true -> 1u32, false -> 2u32 };
+            match saved > 0u64 && frame.action == |scene|::EXPORT {
+                true -> { doc.saved_cursor = doc.cursor; doc.changed = false; },
+                false -> {}
+            };
+        },
+        false -> {}
+    };
+    |render|::frame(screen,state,@frame,doc,@image[..],@path[..],font_bytes,face)
+}
+
+machine run(w: @mutable |api|::Window, doc: @mutable |document|::Document, screen: @mutable [u8], display: @mutable [u32], image: @mutable [u8],
+    path: @mutable [u8], base: u64, font_bytes: @[u8], face: |font|::Face,
+    state: @mutable |scene|::State, prev: |scene|::Event) -> bool8
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    mutable e: |api|::Event;
+    let got: bool8 = |api|::WindowHost::poll(w,@mutable e);
+    let close: bool8 = got && e.kind == |api|::CLOSE_REQUESTED;
+    let done: bool8 = (got && e.kind == |api|::DISCONNECTED)
+        || (close && (state.close_pending || (!doc.changed && doc.staged == 0u64)));
+    let next: |scene|::Event = translate(@e,prev);
+    match close && !done { true -> { state.close_pending = true; }, false -> {} };
+    let ok: bool8 = match got {
+        false -> blocks? |api|::WindowHost::wait(w),
+        true -> match !done && blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,next) {
+            true -> {
+                pack(@screen[..],display,0u64);
+                |api|::WindowHost::present(w,@display[..])
+            },
+            false -> false
+        }
+    };
+    transition {
+        done -> true,
+        !ok -> false,
+        _ -> blocks? run(w,doc,screen,display,image,path,base,font_bytes,face,state,next)
+    }
+}
+
+machine click(doc: @mutable |document|::Document, screen: @mutable [u8], display: @mutable [u32], image: @mutable [u8],
+    path: @mutable [u8], base: u64, font_bytes: @[u8], face: |font|::Face, state: @mutable |scene|::State,
+    x: i32, y: i32) -> bool8
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,|scene|::Event { x: x, y: y, down: true, .. })
+        && blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,|scene|::Event { x: x, y: y, .. })
+}
+
+// Exercise actual hit testing, cancellation, branch preservation and export.
+machine replay(doc: @mutable |document|::Document, screen: @mutable [u8], display: @mutable [u32], image: @mutable [u8],
+    path: @mutable [u8], base: u64, font_bytes: @[u8], face: |font|::Face, state: @mutable |scene|::State) -> bool8
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    blocks? click(doc,screen,display,image,path,base,font_bytes,face,state,397,350) && doc.steps == 1u64
+        && blocks? click(doc,screen,display,image,path,base,font_bytes,face,state,560,30) && doc.steps == 0u64 && !doc.changed
+        && blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,|scene|::Event { x: 397, y: 350, down: true, .. })
+        && blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,|scene|::Event { cancel: true, .. })
+        && doc.steps == 0u64
+        && blocks? click(doc,screen,display,image,path,base,font_bytes,face,state,642,30) && doc.steps == 1u64
+        && blocks? click(doc,screen,display,image,path,base,font_bytes,face,state,928,440) && state.status == 1u32 && doc.changed
+        && blocks? click(doc,screen,display,image,path,base,font_bytes,face,state,949,29) && state.status == 1u32 && !doc.changed
+}
+
+machine start(doc: @mutable |document|::Document, screen: @mutable [u8], display: @mutable [u32], image: @mutable [u8],
+    path: @mutable [u8], base: u64, font_bytes: @[u8], face: |font|::Face, test: bool8) -> i32
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    mutable state: |scene|::State;
+    state.base = base;
+    mutable w: |api|::Window;
+    let bounds: |api|::WindowBounds = |api|::WindowBounds { left: 48, top: 48, width: 1080, height: 680 };
+    w.minimum_width = 1080;
+    w.minimum_height = 680;
+    let ready: bool8 = face.valid && blocks? step(doc,screen,display,image,path,base,font_bytes,face,@mutable state,|scene|::Event { .. });
+    let ok: bool8 = match {
+        !ready -> false,
+        test -> blocks? replay(doc,screen,display,image,path,base,font_bytes,face,@mutable state),
+        |api|::WindowHost::open_hidden(@mutable w,"Genesis",bounds) -> {
+            pack(@screen[..],display,0u64);
+            let ran: bool8 = |api|::WindowHost::show(@mutable w)
+                && |api|::WindowHost::present(@mutable w,@display[..])
+                && blocks? run(@mutable w,doc,screen,display,image,path,base,font_bytes,face,@mutable state,|scene|::Event { .. });
+            |api|::WindowHost::close(@mutable w);
+            ran
+        },
+        _ -> false
+    };
+    transition ok { true -> 0, false -> 6 }
+}
+
+machine display(doc: @mutable |document|::Document, data: @mutable [u8], path: @mutable [u8], base: u64,
+    font: @[u8], test: bool8, pixels: @mutable [u8]) -> i32
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    let face: |font|::Face = |font|::open(font);
+    let out: i32 = match |pages|::allocate_zeroed::<u32>(734400u64) {
+        |pages|::ZeroedAllocation::<u32>::Failed -> 4,
+        |pages|::ZeroedAllocation::<u32>::Ready { storage } -> {
+            mutable words: |pages|::PageBuffer<u32> = move storage;
+            let result: i32 = blocks? start(doc,pixels,|pages|::as_mut_slice(@mutable words),data,path,base,font,face,test);
+            |pages|::release_plain::<u32>(move words);
+            result
+        }
+    };
+    out
+}
+
+public machine launch(doc: @mutable |document|::Document, data: @mutable [u8], path: @mutable [u8], base: u64, font: @[u8], test: bool8) -> i32
+    reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
+    terminates? blocks? {
+    let code: i32 = match |pages|::allocate_zeroed::<u8>(2937600u64) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> 4,
+        |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+            mutable pixels: |pages|::PageBuffer<u8> = move storage;
+            let out: i32 = blocks? display(doc,data,path,base,font,test,|pages|::as_mut_slice(@mutable pixels));
+            |pages|::release_plain::<u8>(move pixels);
+            out
+        }
+    };
+    code
+}

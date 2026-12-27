@@ -1,7 +1,7 @@
 // Expand only active pictures into a queue of specific (node, frame) requests.
 // An asset may appear more than once at different times in the same frame.
 // Children of each request form a contiguous ordered run. Evaluate in reverse.
-use words.omg as word;
+use {genesis_image}/words.omg as word;
 
 machine append(data: @mutable [u8], tail: u64, node: u64, time: u64, edge: u64) -> u64
 requires tail <= 4294967295u64 && node <= 4294967295u64 {

@@ -1,6 +1,6 @@
 // Two box passes, accumulating premultiplied color so transparent pixels
 // cannot leak their RGB into the edge. A sliding window costs O(w*h).
-use words.omg as word;
+use {genesis_image}/words.omg as word;
 use {omega}/language/core/numeric/numeric_conversion.omg as cv;
 
 machine sample(data: @[u8], pos: u64, component: u64) -> u64
