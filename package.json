@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#genesis-engine": {
+      "browser": "./engine/browser.js",
+      "default": "./engine/node.js"
+    }
+  },
   "engines": {
     "node": ">=22"
   },
@@ -17,15 +23,18 @@
     "build:native": "node tools/build.js",
     "test": "node --test test/*.test.js",
     "build:motion": "node tools/motion.js",
-    "build:editor": "npm run build:clock && node tools/workbench.js",
+    "build:engine": "node tools/engine.js",
+    "build:engine-native": "node tools/engine.js --native",
+    "build:editor": "npm run build:clock && npm run build:engine && node tools/workbench.js",
     "build:portable": "npm run build:editor && npm run example && node tools/portable.js",
+    "test:engine-native": "node --test test/engine-native.mjs",
     "test:portable": "node --test test/portable.mjs",
     "example": "node tools/example.js",
     "fixtures": "node tools/fixtures.js",
     "bundle": "node tools/workbench.js && npm run fixtures && node tools/bundle.js && node tools/studio.js",
     "build:clock": "node tools/clock.js",
     "test:studio": "node --test test/studio.mjs",
-    "build": "npm run build:motion && npm run build:clock && npm run bundle",
+    "build": "npm run build:motion && npm run build:clock && npm run build:engine && npm run bundle",
     "test:editor": "node --test --test-concurrency=1 test/editor.mjs test/recovery.mjs",
     "test:native": "node --test test/native.mjs",
     "build:git-local": "node tools/git-build.js",

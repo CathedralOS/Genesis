@@ -3,7 +3,7 @@ import {files} from '../studio/storage.js'
 import {drawTitle} from './titles.js'
 import {writeWave} from './wave.js'
 import {buffer,mixWindow} from '../studio/audio.js'
-import {clamp} from '../studio/ui.js'
+import {picturePlan,pixels} from './core.js'
 import {sounds,level} from './sound.js'
 import {audible} from './model.js'
 
@@ -34,57 +34,84 @@ export function stroke(ctx,s,base){
   }
   ctx.restore()
 }
-function place(ctx,img,c){
-  const {width:w,height:h}=ctx.canvas
-  const f=Math.min(w/img.width,h/img.height)*c.scale/100
-  ctx.save()
-  ctx.globalAlpha=(c.opacity??c.level)/100
-  ctx.drawImage(img,w*c.x/100-img.width*f/2,h*c.y/100-img.height*f/2,img.width*f,img.height*f)
-  ctx.restore()
+// Canvas supplies the decoder, font and path rasterizers and a display
+// surface. Omega chooses the active inputs, blend order and source frames.
+function layer(canvas,source,placement){
+  const {width:w,height:h}=canvas
+  if(!placement)return source
+  const f=Math.min(w/source.width,h/source.height)*placement.scale/100
+  if(f===1&&placement.x===50&&placement.y===50&&source.width===w&&source.height===h)return source
+  const resized=document.createElement('canvas')
+  resized.width=w;resized.height=h
+  resized.getContext('2d').drawImage(source,w*placement.x/100-source.width*f/2,h*placement.y/100-source.height*f/2,source.width*f,source.height*f)
+  return resized
 }
+
 export function renderer(p){
-  const view=surface(files),cache=new Map()
-  let pending=Promise.resolve()
-  // Movie elements seek asynchronously. Never start a second seek on the
-  // same decoder while the previous frame is still being sampled.
+  const view=surface(files),cache=new Map(),identities=new WeakMap()
+  let pending=Promise.resolve(),serial=0,area=0
   async function frame(id,t=0,limit=8192){
-    const n=p.nodes.get(id)
-    const f=Math.min(1,limit/Math.max(n.w,n.h))
-    const w=Math.max(1,Math.round(n.w*f)),h=Math.max(1,Math.round(n.h*f))
-    t=n.type==='image'?0:clamp(Math.floor(t),0,n.frames-1)
-    const key=[id,t,w,h].join('/')
-    if(cache.has(key)) return cache.get(key)
-    const out=canvas(w,h),ctx=out.getContext('2d')
-    if(n.op==='title') drawTitle(ctx,n)
-    else if(n.clips){
-      ctx.fillStyle='#000';ctx.fillRect(0,0,w,h)
-      for(const c of n.clips.filter(c=>c.lane[0]==='V'&&c.at<=t&&c.at+c.length>t&&c.level)
-        .sort((a,b)=>a.lane.localeCompare(b.lane))){
-        place(ctx,await frame(c.ref,c.first+t-c.at,Math.ceil(Math.max(w,h)*c.scale/100)),c)
-      }
-    }else if(n.refs){
-      const base=p.nodes.get(n.refs[0])
-      if(n.op==='grade') ctx.filter='brightness('+n.brightness+'%) contrast('+n.contrast+'%) saturate('+n.saturation+'%)'
-      if(n.op==='blur') ctx.filter='blur('+n.radius*f+'px)'
-      if(t<base.frames||base.type==='image') ctx.drawImage(await frame(base.id,t,limit),0,0,w,h)
-      ctx.filter='none'
-      if(n.op==='overlay'){
-        const top=p.nodes.get(n.refs[1])
-        if(top.type==='image'||t<top.frames) place(ctx,await frame(top.id,t,limit),n)
-      }
-    }else{
-      const img=n.file?await view.source(n,t,p.fps):null
-      if(img) ctx.drawImage(img,0,0,w,h)
-      if(n.strokes?.length){
-        ctx.save();ctx.scale(w/n.w,h/n.h)
-        for(const s of n.strokes) stroke(ctx,s,img)
-        ctx.restore()
+    const jobs=picturePlan(p,id,t)
+    jobs[0].limit=limit
+    for(const job of jobs){
+      const n=job.node
+      job.factor=Math.min(1,job.limit/Math.max(n.w,n.h))
+      job.w=Math.max(1,Math.round(n.w*job.factor))
+      job.h=Math.max(1,Math.round(n.h*job.factor))
+      for(let i=job.first;i<job.end;i++){
+        const child=jobs[i],slot=child.slot
+        child.place=n.clips?n.clips[slot]:slot===1?n:null
+        child.limit=n.clips?Math.ceil(Math.max(job.w,job.h)*child.place.scale/100):job.limit
       }
     }
-    cache.set(key,out)
-    while(cache.size>12||cache.size>1&&[...cache.values()].reduce((sum,c)=>sum+c.width*c.height,0)>16000000) cache.delete(cache.keys().next().value)
-    return out
+    for(let pos=jobs.length-1;pos>=0;pos--){
+      const job=jobs[pos],{node:n,w,h,time}=job
+      const children=jobs.slice(job.first,job.end)
+      const key=[n.id,w,h,n.op==='video'?time:0,...children.map(j=>j.edge+':'+identities.get(j.image))].join('/')
+      if(cache.has(key)){
+        job.image=cache.get(key)
+        continue
+      }
+      const out=canvas(w,h),ctx=out.getContext('2d',{willReadFrequently:true})
+      if(n.op==='title') drawTitle(ctx,n)
+      else if(n.clips||n.refs){
+        if(n.clips){ctx.fillStyle='#000';ctx.fillRect(0,0,w,h)}
+        let rgba
+        for(const child of children){
+          const img=layer(out,child.image,child.place)
+          if(!child.place) ctx.drawImage(img,0,0,w,h)
+          else{
+            rgba??=ctx.getImageData(0,0,w,h)
+            const top=img.getContext('2d').getImageData(0,0,w,h)
+            pixels(4,[child.place.opacity??child.place.level],rgba.data,top.data)
+          }
+        }
+        if(n.op==='grade'||n.op==='blur'){
+          rgba??=ctx.getImageData(0,0,w,h)
+          if(n.op==='grade') pixels(3,[n.brightness,n.contrast,n.saturation],rgba.data)
+          else pixels(5,[w,h,Math.round(n.radius*job.factor)],rgba.data)
+        }
+        if(rgba) ctx.putImageData(rgba,0,0)
+      }else{
+        const img=n.file?await view.source(n,time,p.fps):null
+        if(img)ctx.drawImage(img,0,0,w,h)
+        if(n.strokes?.length){
+          ctx.save();ctx.scale(w/n.w,h/n.h)
+          for(const s of n.strokes) stroke(ctx,s,img)
+          ctx.restore()
+        }
+      }
+      job.image=out
+      identities.set(out,++serial)
+      cache.set(key,out);area+=w*h
+      while(cache.size>12||cache.size>1&&area>16000000){
+        const first=cache.keys().next().value,old=cache.get(first)
+        area-=old.width*old.height;cache.delete(first)
+      }
+    }
+    return jobs[0].image
   }
+  // Never issue overlapping seeks to a shared video decoder.
   return (id,t,limit)=>{
     const next=pending.then(()=>frame(id,t,limit))
     pending=next.catch(()=>{})

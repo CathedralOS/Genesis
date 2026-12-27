@@ -3,6 +3,8 @@ import {readFileSync,writeFileSync,copyFileSync,renameSync,unlinkSync,constants,
 import {createHash,randomUUID} from 'node:crypto'
 import {dirname,join,extname,basename} from 'node:path'
 import {read as parseGraph,write as writeGraph,inputs} from '../workbench/model.js'
+import {picturePlan} from '../workbench/core.js'
+import {sounds} from '../workbench/sound.js'
 import {checkBrief,attach} from '../workbench/edits.js'
 import {clock} from './clock.js'
 import {edit,impact,parse,write,work,get,mediaPath,quote,active,allClips,audio,readBrief} from './project.js'
@@ -32,6 +34,7 @@ function report({changes=[],jobs,cents}){
 async function main([command,file,...args]){
   if(!command||command==='--help') return console.log(`genesis new FILE [TITLE]
 genesis inspect FILE [NODE]
+genesis frame FILE OUTPUT FRAME
 genesis return FILE edit.brief RESULT.png ...
 genesis plan FILE CANDIDATE
 genesis apply FILE REVISION CANDIDATE
@@ -81,6 +84,18 @@ Indices start at 1. Separate edits with --. See studio/README.md.`)
     if(command==='serve'){
       const {serve}=await import('./server.js')
       return serve(file,read,hash,(base,body)=>save(file,base,writeGraph(validate(body))),'Genesis-live')
+    }
+    if(command==='frame'){
+      const [id,index]=args,node=current.nodes.get(id),t=Number(index)
+      if(!node||!Number.isInteger(t)||t<0||t>=node.frames) throw Error('Select an output and a frame within its duration')
+      console.log('frame',id,t,'of',node.frames,'at',current.fps,'fps')
+      if(node.type!=='audio') for(const job of picturePlan(current,id,t)){
+        console.log('picture',job.node.id,job.time,job.node.op,job.node.file??'-',job.node.stale?'stale':'current')
+      }
+      for(const part of sounds(current,node,t/current.fps,1/current.fps)){
+        console.log('audio',part.file,'offset',part.offset,'duration',part.length,'gain',part.gain)
+      }
+      return
     }
     if(command==='return'){
       const [brief,...results]=args

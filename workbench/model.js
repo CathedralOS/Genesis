@@ -1,5 +1,6 @@
 // Documents store identities and editing decisions. Stream metadata, dependency
 // order, consumers and clip lengths are derived, never a second source of truth.
+import {compile} from './core.js'
 import {fonts,alignments} from './titles.js'
 import {mediaPath,kind,stamp} from '../studio/project.js'
 export const effects={
@@ -44,75 +45,28 @@ const size=n=>{
 }
 export function resolve(p,clock){
   label(p.title);int(p.fps,1,120)
-  const visiting=new Set(),order=[],used=new Map()
-  for(const n of p.nodes.values()) used.set(n.id,new Set())
-  function visit(id,depth){
+  for(const n of p.nodes.values()){
+    if(n.file) ensure(mediaPath.test(n.file)&&kind(n.file).toLowerCase()===n.op,'Invalid source '+n.file)
+    if(n.op==='image') ensure(n.raw===1,'Still image must have one frame')
+    if(n.op==='audio'){int(n.start,0,n.end-1);int(n.end,1,n.ms)}
+    if(n.op==='title') ensure(n.lines.length,'A title needs a text record')
+  }
+  compile(p,inputs,clock)
+  p.used=new Map([...p.nodes.keys()].map(id=>[id,new Set()]))
+  for(const id of p.order){
     const n=p.nodes.get(id)
-    ensure(n,'Missing input '+id)
-    ensure(!visiting.has(id),'Circular dependency at '+n.label)
-    if(n.ready) return n
-    ensure(depth<128,'Graph nesting exceeds 128 levels')
-    visiting.add(id)
     const src=inputs(n).map(ref=>{
-      const parent=visit(ref,depth+1)
-      used.get(ref).add(id)
-      return parent
+      p.used.get(ref).add(id)
+      return p.nodes.get(ref)
     })
-    const [a,b]=src
-    n.depth=src.length?1+Math.max(...src.map(v=>v.depth)):0
-    ensure(n.depth<128,'Graph nesting exceeds 128 levels')
-    if(n.file){
-      ensure(mediaPath.test(n.file)&&kind(n.file).toLowerCase()===n.op,'Invalid source '+n.file)
-      n.type=n.op==='video'&&n.sound?'av':n.op
-      n.frames=n.raw
-      if(n.op==='image') ensure(n.raw===1,'Still image must have one frame')
-      if(n.op==='audio'){
-        int(n.start,0,n.end-1);int(n.end,1,n.ms)
-        n.frames=Math.ceil((n.end-n.start)*p.fps/1000)
-      }
-    }else if(n.op==='canvas'||n.op==='title'){
-      if(n.op==='title') ensure(n.lines.length,'A title needs a text record')
-      n.type='image';n.frames=1
-    }else if(n.op==='timeline'){
-      n.type=src.some(audible)?'av':'video'
-      n.frames=1
-      const ranges=n.clips.map((c,i)=>{
-        ensure(c.lane[0]==='V'?visual(src[i]):audible(src[i]),'Incompatible input for '+c.lane)
-        return {rule:c.rule,frames:src[i].frames}
-      })
-      const cuts=ranges.length?clock(ranges):[]
-      for(const [i,c] of n.clips.entries()){
-        Object.assign(c,cuts[i])
-        // A still has no end of its own. Holding it is always intentional.
-        if(src[i].type==='image') c.freeze=false
-        n.frames=Math.max(n.frames,c.at+c.length)
-      }
-    }else{
-      const sound=['gain','mix'].includes(n.op)
-      ensure(src.every(sound?audible:visual),effects[n.op].title+' needs '+(sound?'sound':'a picture'))
-      n.type=a.type;n.w=a.w;n.h=a.h;n.frames=a.frames
-      if(b){
-        n.frames=Math.max(a.frames,b.frames)
-        if(!sound&&a.type==='image'&&b.type!=='image') n.type='video'
-      }
-    }
-    n.stale=src.some(m=>m.stale)
-    if(n.origin){
-      ensure(a.type==='image','Image edit requires an image input')
-      if(a.revision!==n.origin.receipt) n.stale=true
-    }
+    n.stale=src.some(m=>m.stale)||!!(n.origin&&src[0].revision!==n.origin.receipt)
     if(n.type==='image'){
       const row=write({fps:1,title:'Pixels',nodes:new Map([[id,{...n,label:'pixels',pos:undefined}]])})
       n.revision=stamp([row,...src.map(m=>m.revision)])
     }
     if(visual(n)) size(n)
     int(n.frames,1)
-    visiting.delete(id);order.push(id);n.ready=true
-    return n
   }
-  for(const n of p.nodes.values()) n.ready=false
-  for(const id of p.nodes.keys()) visit(id,0)
-  p.order=order;p.used=used
   return p
 }
 

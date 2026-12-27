@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync, readdirSync} from 'node:fs'
 import {sampler,rateMode,sequenceMode,lineMode,phraseMode} from '../src/motion.js'
 
-// Temporary source check for the subset used by Genesis until Omega #29279
-// ships. Deliberately keep dispatch simple here (no aggregate construction
+// Keep terminal dispatch simple in the Genesis subset of Omega #29279
+// even when testing without a compiler (no aggregate construction
 // or indirect calls). The compiler remains responsible for name resolution.
 function checkDispatch(source){
   const tokens=source.match(/\/\/[^\n]*|"(?:[^"\\]|\\.)*"|\w+|->|::|./g)
@@ -61,7 +61,7 @@ function checkDispatch(source){
 }
 
 test('Genesis Omega sources keep local work out of terminal dispatch',()=>{
-  for(const dir of ['native','motion','wave','tools']){
+  for(const dir of ['native','motion','wave','tools','engine']){
     for(const file of readdirSync(dir,{recursive:true}).filter(f=>f.endsWith('.omg'))){
       const path=dir+'/'+file
       assert.doesNotThrow(()=>checkDispatch(readFileSync(path,'utf8')),path)

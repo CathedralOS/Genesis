@@ -1,0 +1,81 @@
+use edit.omg as edit;
+use sound.omg as sound;
+use blur.omg as blur;
+use pixels.omg as pixels;
+use frame.omg as frame;
+use graph.omg as graph;
+use words.omg as word;
+use {system}/console/console.omg as console;
+use {system}/filesystem/filesystem.omg as fs;
+use {system}/virtual_memory/pages.omg as pages;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as process;
+
+machine read_exact(dst: @mutable [u8], offset: u64) -> bool8
+terminates? blocks? reaches |process|::StandardInput {
+    transition offset < dst.length {
+        false -> offset == dst.length,
+        true -> blocks? read_chunk(dst, offset)
+    }
+}
+
+machine read_chunk(dst: @mutable [u8], offset: u64) -> bool8
+requires offset < dst.length
+terminates? blocks? reaches |process|::StandardInput {
+    let r: |fs|::IoResult = blocks? |console|::Console::read_stdin_bytes(@mutable dst[offset..]);
+    let count: u64 = match r {
+        |fs|::IoResult::Error { kind as _ } -> 0u64,
+        |fs|::IoResult::Ok { count } -> count
+    };
+    transition count > 0u64 && count <= dst.length - offset {
+        true -> blocks? read_exact(dst, offset + count),
+        false -> false
+    }
+}
+
+machine dispatch(data: @mutable [u8]) terminates? {
+    let op: u64 = |word|::get(@data[..], 0u64);
+    transition {
+        op == 1u64 -> |graph|::resolve(data),
+        op == 2u64 -> |frame|::plan(data),
+        op == 3u64 || op == 4u64 -> |pixels|::apply(data),
+        op == 5u64 -> |blur|::apply(data),
+        op == 6u64 -> |sound|::plan(data),
+        op >= 7u64 && op <= 11u64 -> |edit|::apply(data),
+        _ -> |word|::put(data,0u64,11u64)
+    }
+}
+
+machine run(size: u64)
+requires size >= 4u64 && size <= 536870912u64
+terminates? blocks? reaches |vm|::OsPageMemory + |process|::StandardInput + |process|::StandardOutput {
+    match |pages|::allocate_bytes(|vm|::page_round_up_4k(size)) {
+        |pages|::ZeroedAllocation::<u8>::Failed -> {},
+        |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
+            mutable buffer: |pages|::PageBuffer<u8> = move storage;
+            let bytes: @mutable [u8] = |pages|::as_mut_slice(@mutable buffer);
+            match size <= bytes.length {
+                true -> match blocks? read_exact(@mutable bytes[..size], 0u64) {
+                    true -> {
+                        dispatch(@mutable bytes[..size]);
+                        _ = |console|::Console::write_stdout_bytes(@bytes[..size]);
+                    },
+                    false -> {}
+                },
+                false -> {}
+            };
+            |pages|::release_plain::<u8>(move buffer);
+        }
+    };
+}
+
+machine main() terminates? blocks?
+reaches |vm|::OsPageMemory + |process|::StandardInput + |process|::StandardOutput {
+    mutable header: [u8; 4];
+    let ok: bool8 = blocks? read_exact(@mutable header[..], 0u64);
+    let size: u64 = |word|::get(@header[..], 0u64);
+    transition ok && size >= 4u64 && size <= 536870912u64 {
+        true -> blocks? run(size),
+        false -> {}
+    }
+}
