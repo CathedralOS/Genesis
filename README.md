@@ -71,6 +71,8 @@ Use the revision printed by plan. Put new media beside the project under fresh f
 
 ## Build and test
 
+To test [Omega Git package resolution](docs/omega-git.md) against a local Prism snapshot, run `PRISM_ROOT=/path/to/omega-prism npm run build:git-local -- --combined`. This checks all five package trees, builds both workers, disconnects the test remote and rebuilds offline.
+
 The editor-only build is independent of all sample media and codecs. The complete build below also prepares the legacy editors and tests. It requires FFmpeg with libvpx and Flite, ImageMagick with the `convert` command, and a POSIX shell. Run `npm run build:native` before the full build to use Prism for PNG encoding and the native tests. With a local snapshot, set `PRISM_ROOT` to the pinned omega-prism source tree.
 
 `npm run fixtures` renders the character and landscape studies from vector source, synthesizes the dialogue, encodes camera moves, and builds small JPEG decoder inputs. Resvg renders the vectors. The Omega Prism worker encodes PNG when present. Otherwise Resvg encodes PNG. FFmpeg makes JPEG, WAV and VP8 files. Generated media stays under ignored `build/` directories. The legacy Pelagia document is regenerated from its sample script.
@@ -83,7 +85,7 @@ npm run test:workbench
 npm run test:studio
 ```
 
-The build uses Omega on PATH or in `OMEGA`, with the matching `OMEGA_LIBRARY_ROOT`. The supplied build used the local Omega checkout at `41cdcaa22fb` with local patches. If the compiled modules are present under `build/clock` and `build/animation`, use `npm run bundle` to rebuild just the browser editors. The browser tests use Chromium, FFmpeg, FFprobe and unzip. Set `CHROMIUM` for a different executable path.
+The build uses Omega on PATH or in `OMEGA`, with the matching `OMEGA_LIBRARY_ROOT`. Use a build with [Omega #29387](https://github.com/CathedralOS/Omega/pull/29387) for the WASI and Git dependency fixes. If the compiled modules are present under `build/clock` and `build/animation`, use `npm run bundle` to rebuild just the browser editors. The browser tests use Chromium, FFmpeg, FFprobe and unzip. Set `CHROMIUM` for a different executable path.
 
 The V3 model and editors use JavaScript, Canvas and Web Audio. The [Omega Wire codec](tools/wire-text/placement.omg) and [Omega clock](tools/wire-text/main.omg) validate and resolve placement rules in WebAssembly. The outer text manifest has a [custom parser](workbench/model.js).
 

@@ -1,6 +1,7 @@
 // Generate only derived files. The workbench itself contains no sample media.
 import {mkdirSync,writeFileSync,existsSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
+import {jpegFixture} from './jpeg-fixture.js'
 import {landscape} from './landscapes.js'
 import {prism,raster} from '../src/local.js'
 
@@ -10,17 +11,8 @@ mkdirSync('build/fixtures',{recursive:true})
 const native=existsSync('build/png/omega-program')
 console.log('Generating test media with '+(native?'Prism PNG':'Resvg PNG (optional Prism worker absent)'))
 
-// Known source pixels for EXIF transforms, sampling and decoder tests.
-for(const [name,w,h,sampling] of [['quadrants',32,16,'1x1'],['progressive',37,19,'2x2'],['gray',27,17,'2x2']]){
-  const colors=['#ff0000','#00ff00','#0000ff','#ffff00']
-  const args=['-size',w+'x'+h,'xc:'+colors[0]]
-  for(let i=1;i<4;i++){
-    const x=i%2*Math.floor(w/2),y=Math.floor(i/2)*Math.floor(h/2)
-    args.push('-fill',colors[i],'-draw','rectangle '+x+','+y+' '+(x+Math.floor(w/2)-1)+','+(y+Math.floor(h/2)-1))
-  }
-  if(name==='gray') args.push('-colorspace','Gray')
-  if(name==='progressive') args.push('-interlace','Plane')
-  execFileSync('convert',[...args,'-strip','-sampling-factor',sampling,'-quality','96','build/fixtures/'+name+'.jpg'])
+for(const name of ['quadrants','progressive','gray']){
+  writeFileSync('build/fixtures/'+name+'.jpg',jpegFixture(name))
 }
 
 // A small series of vector character studies. Change the palette, angle and

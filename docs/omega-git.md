@@ -11,6 +11,8 @@ Tested with the [patched Omega release build](../LAYERS.md#build) based on `1b17
 
 Both products use the same repository and pin. The two workers have separate stdin protocols and share one source cache during the integration test.
 
+Install ImageMagick with the `convert` command. The Git test generates its own progressive JPEG in memory. It can run directly from a clean checkout without building the editors or sample media.
+
 Follow the [build instructions](../LAYERS.md#omega-and-prism) to prepare a clean Prism snapshot. Set `PRISM_ROOT` to its absolute path. Run the following from Genesis with the Omega compiler and library configured.
 
 ```sh
@@ -41,11 +43,11 @@ On Omega `bb4b8b7cbe2b`, the first combined build fails before worker activation
 error: source adapter failed for product dependency row 0 of package `prism_wav`: source acquisition policy belongs to another project request
 ```
 
-Omega captured the member trees under the first Git request. Selecting another package from that workspace reused the tree without recording the second request. When the second package requested a relative dependency, the policy lookup could not find the exact request. The patch retains each verified selection separately while sharing the captured content. Its regression test builds two named packages with a common relative dependency, reverses the order offline and checks that an undeclared package is still rejected.
+Omega captured the member trees under the first Git request. Selecting another package from that workspace reused the tree without recording the second request. When the second package requested a relative dependency, the policy lookup could not find the exact request. [Omega #29387](https://github.com/CathedralOS/Omega/pull/29387) retains each verified selection separately while sharing the captured content. Its regression test builds two named packages with a common relative dependency, reverses the order offline and checks that an undeclared package is still rejected.
 
 ## Compiler regression tests
 
-Run these in the isolated Omega worktree after applying the patches. The comparison suite uses Wasmtime on PATH. The reference run used Wasmtime 52.0.1 on Linux x86-64.
+Run these in an isolated Omega worktree containing [the compiler fixes](https://github.com/CathedralOS/Omega/pull/29387). The comparison suite uses Wasmtime on PATH. The reference run used Wasmtime 52.0.1 on Linux x86-64.
 
 ```sh
 export OMEGA_LIBRARY_ROOT="$PWD/source/library"

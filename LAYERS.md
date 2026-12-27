@@ -668,17 +668,11 @@ node src/cli.js apply samples/phase.genesis.json samples/pulse.proposal.json sun
 
 ## Build
 
-Use Node 22 or newer. The standalone editor and the motion module in the source download are prebuilt. You can run `npm ci` and `npm run bundle` to change the web editor without compiling Omega.
-
-To rebuild from Omega source, use the two fixes in `Omega-Genesis.patch` from the download. They apply to CathedralOS/Omega at `1b17fcf054f85fc3d31b25a53cb6cbb7a7ff0e9f`. Start in Genesis with a clean, isolated Omega worktree at that revision. The example assumes the worktree is at `../Omega`. Skip the patch commands if your compiler already has both fixes.
+Use Node 22 or newer. To rebuild the compiler, start in Genesis with an isolated Omega worktree at `../Omega` containing [the Git and WASI fixes](https://github.com/CathedralOS/Omega/pull/29387) and [the activation lifetime fix](https://github.com/CathedralOS/Omega/pull/29344). The [integration notes](docs/omega-git.md) list the regression tests.
 
 ```sh
-git -C ../Omega apply --check ../Genesis/Omega-Genesis.patch
-git -C ../Omega apply ../Genesis/Omega-Genesis.patch
 (cd ../Omega && cargo build --locked --release -p omega)
 ```
-
-The optional `Omega-Psi.patch` in the download fixes two additional interpreter bugs found during verification. It keeps a claimed byte buffer alive across control transfers and recognizes the declared WASI clock services. If you need those fixes, apply that patch after `Omega-Genesis.patch` and before building Omega. [Integration notes](docs/omega-git.md) list the regression tests.
 
 The motion worker handles partial input, reads 12-byte motion records and processes PCM in blocks of up to 4096 bytes. Older WASI backends can silently drop bytes during multi-byte loads and stores. The build checks a fractional animation value, a frame-rate conversion, a short PCM fade and passage boundaries before replacing the installed module. Set `OMEGA` to an absolute executable path to override the compiler for all builds.
 

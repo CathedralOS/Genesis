@@ -5,6 +5,7 @@ import {chmodSync,readdirSync,cpSync,copyFileSync,mkdirSync,mkdtempSync,readFile
 import {resolve,join,dirname,basename} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {verifyPrism,packageTrees,products} from './prism.js'
+import {jpegFixture} from './jpeg-fixture.js'
 import {readPng} from '../src/assets.js'
 
 process.chdir(fileURLToPath(new URL('..',import.meta.url)))
@@ -13,6 +14,7 @@ if(!process.env.PRISM_ROOT || process.platform==='win32')
 const manifests=products.map(p=>readFileSync(p.dir+'/build.omg','utf8'))
 verifyPrism(process.env.PRISM_ROOT,manifests)
 const combined=process.argv.includes('--combined')
+const jpeg=jpegFixture('progressive')
 mkdirSync('build',{recursive:true})
 const temp=mkdtempSync(resolve('build','prism-git-'))
 const remote=join(temp,'remote')
@@ -95,7 +97,6 @@ function compile(name,offline,id){
   const gray=Buffer.from([1,0,1,0,128,128,128,255])
   const compare=input=>execFileSync(worker,[],{input,timeout:10000})
   if(!compare(change).equals(compare(gray))) throw Error('Difference failed to capture alpha on both mattes')
-  const jpeg=readFileSync('build/fixtures/progressive.jpg')
   const header=Buffer.from([0,0,3,0,0,0,0,0])
   header.writeUInt32LE(jpeg.length,4)
   const photo=compare(Buffer.concat([header,jpeg]))
