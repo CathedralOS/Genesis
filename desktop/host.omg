@@ -17,42 +17,42 @@ use {genesis_retouch}/view.omg as render;
 
 // Floor the native subpixel coordinate. Outside the canvas only the direction
 // matters for dragging beyond the last pixel.
-machine coordinate(v: f64, low: i32, high: i32) -> i32 terminates? {
+machine coordinate(value: f64, low: i32, high: i32) -> i32 terminates? {
     let mid: i32 = (low +% high) / 2;
     transition {
         high <= low +% 1 -> low,
-        v < (mid as f64) -> coordinate(v, low, mid),
-        _ -> coordinate(v, mid, high)
+        value < (mid as f64) -> coordinate(value, low, mid),
+        _ -> coordinate(value, mid, high)
     }
 }
 
-machine translate(e: @|api|::Event, prev: |scene|::Event) -> |scene|::Event terminates? {
-    let button: bool8 = e.kind == |input|::BUTTON && e.input.button == |input|::LEFT;
-    let pointer: bool8 = button || e.kind == |input|::MOTION;
-    let lost: bool8 = e.kind == |input|::CANCEL || e.kind == |input|::CAPTURE_LOST
-        || (e.kind == |input|::FOCUS && !e.input.focused);
-    let press: bool8 = e.kind == |input|::KEY && e.input.pressed;
-    let x: i32 = match pointer { true -> coordinate(e.input.horizontal,-1,1081), false -> prev.x };
-    let y: i32 = match pointer { true -> coordinate(e.input.vertical,-1,681), false -> prev.y };
-    let down: bool8 = match button { true -> e.input.pressed, false -> prev.down && !lost };
-    let key: u32 = match press { true -> e.input.physical, false -> 0u32 };
-    |scene|::Event { x: x, y: y, down: down, key: key, ctrl: (e.input.modifiers & (|input|::CONTROL | |input|::SUPER)) != 0u32,
-        shift: (e.input.modifiers & |input|::SHIFT) != 0u32, cancel: lost || key == 41u32 }
+machine translate(raw_event: @|api|::Event, prev: |scene|::Event) -> |scene|::Event terminates? {
+    let button: bool8 = raw_event.kind == |input|::BUTTON && raw_event.input.button == |input|::LEFT;
+    let pointer: bool8 = button || raw_event.kind == |input|::MOTION;
+    let lost: bool8 = raw_event.kind == |input|::CANCEL || raw_event.kind == |input|::CAPTURE_LOST
+        || (raw_event.kind == |input|::FOCUS && !raw_event.input.focused);
+    let press: bool8 = raw_event.kind == |input|::KEY && raw_event.input.pressed;
+    let px: i32 = match pointer { true -> coordinate(raw_event.input.horizontal,-1,1081), false -> prev.x };
+    let py: i32 = match pointer { true -> coordinate(raw_event.input.vertical,-1,681), false -> prev.y };
+    let down: bool8 = match button { true -> raw_event.input.pressed, false -> prev.down && !lost };
+    let key: u32 = match press { true -> raw_event.input.physical, false -> 0u32 };
+    |scene|::Event { x: px, y: py, down: down, key: key, ctrl: (raw_event.input.modifiers & (|input|::CONTROL | |input|::SUPER)) != 0u32,
+        shift: (raw_event.input.modifiers & |input|::SHIFT) != 0u32, cancel: lost || key == 41u32 }
 }
 
 // WindowHost takes packed RGB words. Only the presenter knows this format.
-machine pack(bytes: @[u8], words: @mutable [u32], i: u64) terminates? {
-    let k: u64 = i *% 4u64;
-    let green: u64 = k +% 1u64;
-    let blue: u64 = k +% 2u64;
-    let more: bool8 = i < words.length && k < bytes.length && green < bytes.length && blue < bytes.length;
-    match i < words.length && k < bytes.length && green < bytes.length && blue < bytes.length {
+machine pack(bytes: @[u8], words: @mutable [u32], word_idx: u64) terminates? {
+    let byte_off: u64 = word_idx *% 4u64;
+    let green: u64 = byte_off +% 1u64;
+    let blue: u64 = byte_off +% 2u64;
+    let more: bool8 = word_idx < words.length && byte_off < bytes.length && green < bytes.length && blue < bytes.length;
+    match word_idx < words.length && byte_off < bytes.length && green < bytes.length && blue < bytes.length {
         true -> {
-            words[i] = ((bytes[k] as u32) << 16u32) | ((bytes[green] as u32) << 8u32) | (bytes[blue] as u32);
+            words[word_idx] = ((bytes[byte_off] as u32) << 16u32) | ((bytes[green] as u32) << 8u32) | (bytes[blue] as u32);
         },
         false -> {}
     };
-    transition { more -> pack(bytes,words,i +% 1u64), _ -> {} }
+    transition { more -> pack(bytes,words,word_idx +% 1u64), _ -> {} }
 }
 
 
@@ -77,24 +77,24 @@ machine step(doc: @mutable |document|::Document, screen: @mutable [u8], display:
     |render|::frame(screen,state,@frame,doc,@image[..],@path[..],font_bytes,face)
 }
 
-machine run(w: @mutable |api|::Window, doc: @mutable |document|::Document, screen: @mutable [u8], display: @mutable [u32], image: @mutable [u8],
+machine run(win: @mutable |api|::Window, doc: @mutable |document|::Document, screen: @mutable [u8], display: @mutable [u32], image: @mutable [u8],
     path: @mutable [u8], base: u64, font_bytes: @[u8], face: |font|::Face,
     state: @mutable |scene|::State, prev: |scene|::Event) -> bool8
     reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
     terminates? blocks? {
-    mutable e: |api|::Event;
-    let got: bool8 = |api|::WindowHost::poll(w,@mutable e);
-    let close: bool8 = got && e.kind == |api|::CLOSE_REQUESTED;
-    let done: bool8 = (got && e.kind == |api|::DISCONNECTED)
+    mutable raw_event: |api|::Event;
+    let got: bool8 = |api|::WindowHost::poll(win,@mutable raw_event);
+    let close: bool8 = got && raw_event.kind == |api|::CLOSE_REQUESTED;
+    let done: bool8 = (got && raw_event.kind == |api|::DISCONNECTED)
         || (close && (state.close_pending || (!doc.changed && doc.staged == 0u64)));
-    let next: |scene|::Event = translate(@e,prev);
+    let next: |scene|::Event = translate(@raw_event,prev);
     match close && !done { true -> { state.close_pending = true; }, false -> {} };
     let ok: bool8 = match got {
-        false -> blocks? |api|::WindowHost::wait(w),
+        false -> blocks? |api|::WindowHost::wait(win),
         true -> match !done && blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,next) {
             true -> {
                 pack(@screen[..],display,0u64);
-                |api|::WindowHost::present(w,@display[..])
+                |api|::WindowHost::present(win,@display[..])
             },
             false -> false
         }
@@ -102,17 +102,17 @@ machine run(w: @mutable |api|::Window, doc: @mutable |document|::Document, scree
     transition {
         done -> true,
         !ok -> false,
-        _ -> blocks? run(w,doc,screen,display,image,path,base,font_bytes,face,state,next)
+        _ -> blocks? run(win,doc,screen,display,image,path,base,font_bytes,face,state,next)
     }
 }
 
 machine click(doc: @mutable |document|::Document, screen: @mutable [u8], display: @mutable [u32], image: @mutable [u8],
     path: @mutable [u8], base: u64, font_bytes: @[u8], face: |font|::Face, state: @mutable |scene|::State,
-    x: i32, y: i32) -> bool8
+    px: i32, py: i32) -> bool8
     reaches |native_exec|::NativeImageLoad + |unsafe|::ForeignCodeExecution + |presentation|::WindowManagement + |presentation|::SurfacePresentation + |presentation|::WindowEventObservation + |presentation|::WindowEventDispatch + |presentation|::GlobalInputObservation + |time|::ClockObservation + |time|::ExecutionDelay + |fs|::FilesystemContentRead + |fs|::FilesystemContentWrite + |fs|::FilesystemMetadataQuery + |fs|::FilesystemMetadataMutation + |fs|::DirectoryEnumeration + |fs|::FilesystemNamespaceMutation + |streams|::StandardInput + |streams|::StandardOutput + |streams|::ProcessArguments + |process|::ProcessExit + |vm|::OsPageMemory
     terminates? blocks? {
-    blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,|scene|::Event { x: x, y: y, down: true, .. })
-        && blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,|scene|::Event { x: x, y: y, .. })
+    blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,|scene|::Event { x: px, y: py, down: true, .. })
+        && blocks? step(doc,screen,display,image,path,base,font_bytes,face,state,|scene|::Event { x: px, y: py, .. })
 }
 
 // Exercise actual hit testing, cancellation, branch preservation and export.
@@ -136,20 +136,20 @@ machine start(doc: @mutable |document|::Document, screen: @mutable [u8], display
     terminates? blocks? {
     mutable state: |scene|::State;
     state.base = base;
-    mutable w: |api|::Window;
+    mutable win: |api|::Window;
     let bounds: |api|::WindowBounds = |api|::WindowBounds { left: 48, top: 48, width: 1080, height: 680 };
-    w.minimum_width = 1080;
-    w.minimum_height = 680;
+    win.minimum_width = 1080;
+    win.minimum_height = 680;
     let ready: bool8 = face.valid && blocks? step(doc,screen,display,image,path,base,font_bytes,face,@mutable state,|scene|::Event { .. });
     let ok: bool8 = match {
         !ready -> false,
         test -> blocks? replay(doc,screen,display,image,path,base,font_bytes,face,@mutable state),
-        |api|::WindowHost::open_hidden(@mutable w,"Genesis",bounds) -> {
+        |api|::WindowHost::open_hidden(@mutable win,"Genesis",bounds) -> {
             pack(@screen[..],display,0u64);
-            let ran: bool8 = |api|::WindowHost::show(@mutable w)
-                && |api|::WindowHost::present(@mutable w,@display[..])
-                && blocks? run(@mutable w,doc,screen,display,image,path,base,font_bytes,face,@mutable state,|scene|::Event { .. });
-            |api|::WindowHost::close(@mutable w);
+            let ran: bool8 = |api|::WindowHost::show(@mutable win)
+                && |api|::WindowHost::present(@mutable win,@display[..])
+                && blocks? run(@mutable win,doc,screen,display,image,path,base,font_bytes,face,@mutable state,|scene|::Event { .. });
+            |api|::WindowHost::close(@mutable win);
             ran
         },
         _ -> false

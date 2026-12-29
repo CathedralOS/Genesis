@@ -38,28 +38,28 @@ requires total <= 16777216u64 && alpha <= 16777216u64 {
     }
 }
 
-machine line(data: @mutable [u8], src: u64, dst: u64, stride: u64, length: u64, radius: u64, i: u64, red: u64, green: u64, blue: u64, alpha: u64)
-requires src <= 536870912u64 && dst <= 536870912u64 && stride <= 32768u64 && length <= 8192u64 && radius <= 60u64 && i <= 8300u64 && red <= 16777216u64 && green <= 16777216u64 && blue <= 16777216u64 && alpha <= 16777216u64
+machine line(data: @mutable [u8], src: u64, dst: u64, stride: u64, length: u64, radius: u64, idx: u64, red: u64, green: u64, blue: u64, alpha: u64)
+requires src <= 536870912u64 && dst <= 536870912u64 && stride <= 32768u64 && length <= 8192u64 && radius <= 60u64 && idx <= 8300u64 && red <= 16777216u64 && green <= 16777216u64 && blue <= 16777216u64 && alpha <= 16777216u64
 terminates? {
     let width: u64 = 2u64*radius+1u64;
-    let add: u64 = match i < length { true -> src+i*stride, false -> 536870912u64 };
-    let remove: u64 = match i >= width { true -> src+(i-width)*stride, false -> 536870912u64 };
-    let r: u64 = shift(@data[..],red,add,remove,0u64);
-    let g: u64 = shift(@data[..],green,add,remove,1u64);
-    let b: u64 = shift(@data[..],blue,add,remove,2u64);
-    let a: u64 = shift(@data[..],alpha,add,remove,3u64);
-    let to: u64 = match i >= radius { true -> dst+(i-radius)*stride, false -> 0u64 };
+    let add: u64 = match idx < length { true -> src+idx*stride, false -> 536870912u64 };
+    let remove: u64 = match idx >= width { true -> src+(idx-width)*stride, false -> 536870912u64 };
+    let next_red: u64 = shift(@data[..],red,add,remove,0u64);
+    let next_green: u64 = shift(@data[..],green,add,remove,1u64);
+    let next_blue: u64 = shift(@data[..],blue,add,remove,2u64);
+    let next_alpha: u64 = shift(@data[..],alpha,add,remove,3u64);
+    let to: u64 = match idx >= radius { true -> dst+(idx-radius)*stride, false -> 0u64 };
     match to > 0u64 && to+3u64 < data.length && width > 0u64 {
         true -> {
-            data[to]=color(r,a);
-            data[to+1u64]=color(g,a);
-            data[to+2u64]=color(b,a);
-            data[to+3u64]=|cv|::narrow_u64_to_u8_wrapping((a+radius)/width);
+            data[to]=color(next_red,next_alpha);
+            data[to+1u64]=color(next_green,next_alpha);
+            data[to+2u64]=color(next_blue,next_alpha);
+            data[to+3u64]=|cv|::narrow_u64_to_u8_wrapping((next_alpha+radius)/width);
         },
         false -> {}
     };
-    transition i+1u64 < length+radius {
-        true -> line(data,src,dst,stride,length,radius,i+1u64,r,g,b,a),
+    transition idx+1u64 < length+radius {
+        true -> line(data,src,dst,stride,length,radius,idx+1u64,next_red,next_green,next_blue,next_alpha),
         false -> {}
     }
 }
@@ -75,14 +75,14 @@ terminates? {
 }
 
 public machine apply(data: @mutable [u8]) terminates? {
-    let w: u64 = |word|::get(@data[..], 4u64);
-    let h: u64 = |word|::get(@data[..], 8u64);
+    let width: u64 = |word|::get(@data[..], 4u64);
+    let height: u64 = |word|::get(@data[..], 8u64);
     let radius: u64 = |word|::get(@data[..], 12u64);
-    match w > 0u64 && w <= 8192u64 && h > 0u64 && h <= 8192u64 && radius <= 60u64 && data.length == 16u64+8u64*w*h {
+    match width > 0u64 && width <= 8192u64 && height > 0u64 && height <= 8192u64 && radius <= 60u64 && data.length == 16u64+8u64*width*height {
         true -> {
-            let temp: u64 = 16u64+4u64*w*h;
-            pass(data,16u64,temp,4u64,4u64*w,w,h,radius);
-            pass(data,temp,16u64,4u64*w,4u64,h,w,radius);
+            let temp: u64 = 16u64+4u64*width*height;
+            pass(data,16u64,temp,4u64,4u64*width,width,height,radius);
+            pass(data,temp,16u64,4u64*width,4u64,height,width,radius);
             |word|::put(data, 0u64,0u64);
         },
         false -> |word|::put(data, 0u64,11u64)

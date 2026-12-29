@@ -21,10 +21,10 @@ public data Document {
     changed: bool8;
 }
 
-public machine init(w: u64, h: u64) -> Document
-requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 {
-    let first: u64 = 16u64+13u64*w*h;
-    Document { w: w, h: h, first: first, cursor: first, saved_cursor: first, end: first, diameter: 64u64, mode: 1u64, .. }
+public machine init(width: u64, height: u64) -> Document
+requires width <= 8192u64 && height <= 8192u64 && width*height <= 33554432u64 {
+    let first: u64 = 16u64+13u64*width*height;
+    Document { w: width, h: height, first: first, cursor: first, saved_cursor: first, end: first, diameter: 64u64, mode: 1u64, .. }
 }
 
 machine move_words(data: @mutable [u8], at: u64, from: u64, count: u64) terminates? {
@@ -82,28 +82,28 @@ public machine undo(doc: @mutable Document, data: @mutable [u8], redo: bool8) ->
     at == doc.cursor || rebuild(doc,data)
 }
 
-machine discard(data: @mutable [u8], n: u64, count: u64) terminates? {
+machine discard(data: @mutable [u8], pixel_count: u64, count: u64) terminates? {
     match count > 0u64 {
         true -> {
-            let index: u64 = |word|::get(@data[..],16u64 +% 8u64*%n +% 4u64*%(count-1u64));
-            let pos: u64 = 16u64 +% 12u64*%n +% index;
+            let index: u64 = |word|::get(@data[..],16u64 +% 8u64*%pixel_count +% 4u64*%(count-1u64));
+            let pos: u64 = 16u64 +% 12u64*%pixel_count +% index;
             match pos < data.length { true -> { data[pos] = 0u8; }, false -> {} };
         },
         false -> {}
     };
     transition {
-        count > 1u64 -> discard(data,n,count-1u64),
+        count > 1u64 -> discard(data,pixel_count,count-1u64),
         _ -> {}
     }
 }
 
 public machine finish(doc: @mutable Document, data: @mutable [u8], keep: bool8) terminates? {
-    let n: u64 = doc.w *% doc.h;
+    let pixel_count: u64 = doc.w *% doc.h;
     let count: u64 = doc.touched;
     let length: u64 = doc.staged;
-    match keep && length >= 24u64 && n <= 33554432u64 && count <= n {
+    match keep && length >= 24u64 && pixel_count <= 33554432u64 && count <= pixel_count {
         true -> {
-            |paint|::commit(data,n,count,doc.mode,0u64);
+            |paint|::commit(data,pixel_count,count,doc.mode,0u64);
             let at: u64 = doc.cursor;
             let start: u64 = doc.end;
             match at != start { true -> move_words(data,at,start,length), false -> {} };
@@ -118,7 +118,7 @@ public machine finish(doc: @mutable Document, data: @mutable [u8], keep: bool8) 
             doc.steps = doc.steps +% 1u64;
             doc.changed = true;
         },
-        false -> discard(data,n,count)
+        false -> discard(data,pixel_count,count)
     };
     doc.staged = 0u64;
     doc.touched = 0u64;
@@ -126,30 +126,30 @@ public machine finish(doc: @mutable Document, data: @mutable [u8], keep: bool8) 
 
 // A dab is a degenerate segment. Adjacent segments share the same coverage
 // queue, so retracing a path does not repeatedly erase antialiased edges.
-public machine point(doc: @mutable Document, data: @mutable [u8], x: u64, y: u64) -> bool8 terminates? {
+public machine point(doc: @mutable Document, data: @mutable [u8], px: u64, py: u64) -> bool8 terminates? {
     let start: u64 = doc.end;
     let first: bool8 = doc.staged == 0u64;
     let offset: u64 = match first { true -> 16u64, false -> doc.staged };
     let pos: u64 = start +% offset;
-    let w: u64 = doc.w;
-    let h: u64 = doc.h;
-    let ax: u64 = match first { true -> x, false -> doc.x };
-    let ay: u64 = match first { true -> y, false -> doc.y };
+    let width: u64 = doc.w;
+    let height: u64 = doc.h;
+    let ax: u64 = match first { true -> px, false -> doc.x };
+    let ay: u64 = match first { true -> py, false -> doc.y };
     let size: u64 = doc.diameter;
-    let same: bool8 = !first && x == ax && y == ay;
+    let same: bool8 = !first && px == ax && py == ay;
     let ok: bool8 = match !same && pos <= 536870904u64 && pos+8u64 <= data.length
-        && w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64
-        && x <= 8192u64 && y <= 8192u64 && ax <= 8192u64 && ay <= 8192u64
+        && width <= 8192u64 && height <= 8192u64 && width*height <= 33554432u64
+        && px <= 8192u64 && py <= 8192u64 && ax <= 8192u64 && ay <= 8192u64
         && size > 0u64 && size <= 1000u64 {
         true -> {
             |word|::put(data,start +% 4u64,doc.mode);
             |word|::put(data,start +% 12u64,size);
-            |word|::put(data,pos,x);
-            |word|::put(data,pos+4u64,y);
-            doc.touched = |paint|::segment(data,w,h,doc.touched,size,ax,ay,x,y);
+            |word|::put(data,pos,px);
+            |word|::put(data,pos+4u64,py);
+            doc.touched = |paint|::segment(data,width,height,doc.touched,size,ax,ay,px,py);
             doc.staged = offset +% 8u64;
-            doc.x = x;
-            doc.y = y;
+            doc.x = px;
+            doc.y = py;
             true
         },
         false -> same

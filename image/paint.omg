@@ -5,37 +5,37 @@ use words.omg as word;
 use pixels.omg as pixels;
 use {omega}/language/core/numeric/numeric_conversion.omg as cv;
 
-machine square(a: u64, b: u64) -> u64
-requires a <= 16384u64 && b <= 16384u64
+machine square(lhs: u64, rhs: u64) -> u64
+requires lhs <= 16384u64 && rhs <= 16384u64
 ensures result <= 268435456u64 {
-    let d: u64 = match a > b { true -> a-b, false -> b-a };
-    d*d
+    let delta: u64 = match lhs > rhs { true -> lhs-rhs, false -> rhs-lhs };
+    delta*delta
 }
 
 // Distances in half pixels. Project onto the segment, clamping to either
 // endpoint. The degenerate segment is a dab with the same round cap.
-machine distance(a: u64, b: u64, length: u64) -> u64
-requires a <= 536870912u64 && b <= 536870912u64 && length <= 536870912u64 {
-    let dot: u64 = match a+length > b { true -> a+length-b, false -> 0u64 };
+machine distance(dist_start_sq: u64, dist_end_sq: u64, length: u64) -> u64
+requires dist_start_sq <= 536870912u64 && dist_end_sq <= 536870912u64 && length <= 536870912u64 {
+    let dot: u64 = match dist_start_sq+length > dist_end_sq { true -> dist_start_sq+length-dist_end_sq, false -> 0u64 };
     let along: u64 = match length > 0u64 { true -> dot*dot/(4u64*length), false -> 0u64 };
     transition {
-        dot == 0u64 -> a,
-        dot >= 2u64*length -> b,
-        along < a -> a-along,
+        dot == 0u64 -> dist_start_sq,
+        dot >= 2u64*length -> dist_end_sq,
+        along < dist_start_sq -> dist_start_sq-along,
         _ -> 0u64
     }
 }
 
-machine coverage(d: u64, radius: u64) -> u64
+machine coverage(dist_sq: u64, radius: u64) -> u64
 requires radius > 0u64 && radius <= 1000u64
 ensures result <= 255u64 {
     let inner: u64 = (radius-1u64)*(radius-1u64);
     let outer: u64 = (radius+1u64)*(radius+1u64);
-    let value: u64 = match d < outer {
-        true -> ((outer-d)*255u64+2u64*radius)/(4u64*radius),
+    let value: u64 = match dist_sq < outer {
+        true -> ((outer-dist_sq)*255u64+2u64*radius)/(4u64*radius),
         false -> 0u64
     };
-    transition d <= inner || value > 255u64 {
+    transition dist_sq <= inner || value > 255u64 {
         true -> 255u64,
         false -> value
     }
@@ -62,80 +62,80 @@ requires total <= 33554432u64 && index <= 67108864u64 && amount <= 255u64 {
     }
 }
 
-machine scan(data: @mutable [u8], w: u64, total: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64, length: u64, right: u64, x: u64, y: u64) -> u64
-requires w <= 8192u64 && total <= 33554432u64 && radius > 0u64 && radius <= 1000u64
+machine scan(data: @mutable [u8], width: u64, total: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64, length: u64, right: u64, px: u64, py: u64) -> u64
+requires width <= 8192u64 && total <= 33554432u64 && radius > 0u64 && radius <= 1000u64
     && ax <= 16384u64 && ay <= 16384u64 && bx <= 16384u64 && by <= 16384u64 && length <= 536870912u64
-    && x < 8192u64 && y < 8192u64 && right <= 8192u64
+    && px < 8192u64 && py < 8192u64 && right <= 8192u64
 terminates? {
-    let a: u64 = square(x*2u64+1u64,ax)+square(y*2u64+1u64,ay);
-    let b: u64 = square(x*2u64+1u64,bx)+square(y*2u64+1u64,by);
-    let d: u64 = distance(a,b,length);
-    let amount: u64 = coverage(d,radius);
-    let next: u64 = touch(data,total,count,y*w+x,amount);
+    let dist_start_sq: u64 = square(px*2u64+1u64,ax)+square(py*2u64+1u64,ay);
+    let dist_end_sq: u64 = square(px*2u64+1u64,bx)+square(py*2u64+1u64,by);
+    let dist_sq: u64 = distance(dist_start_sq,dist_end_sq,length);
+    let amount: u64 = coverage(dist_sq,radius);
+    let next: u64 = touch(data,total,count,py*width+px,amount);
     transition {
-        x+1u64 < right -> scan(data,w,total,next,radius,ax,ay,bx,by,length,right,x+1u64,y),
+        px+1u64 < right -> scan(data,width,total,next,radius,ax,ay,bx,by,length,right,px+1u64,py),
         _ -> next
     }
 }
 
-machine low(a: u64, b: u64, margin: u64) -> u64 {
-    let start: u64 = match a < b { true -> a, false -> b };
+machine low(lhs: u64, rhs: u64, margin: u64) -> u64 {
+    let start: u64 = match lhs < rhs { true -> lhs, false -> rhs };
     transition start > margin { true -> start-margin, false -> 0u64 }
 }
 
-machine high(a: u64, b: u64, margin: u64, limit: u64) -> u64
-requires a <= 8192u64 && b <= 8192u64 && margin <= 1000u64 && limit <= 8192u64
+machine high(lhs: u64, rhs: u64, margin: u64, limit: u64) -> u64
+requires lhs <= 8192u64 && rhs <= 8192u64 && margin <= 1000u64 && limit <= 8192u64
 ensures result <= 8192u64 {
-    let end: u64 = match a > b { true -> a+margin, false -> b+margin };
+    let end: u64 = match lhs > rhs { true -> lhs+margin, false -> rhs+margin };
     transition end > limit { true -> limit, false -> end }
 }
 
 // Only scan the horizontal interval within a brush radius of this row.
 // Project the top and bottom of the band onto the original segment.
-machine project(ax: u64, ay: u64, bx: u64, by: u64, y: u64) -> u64
+machine project(ax: u64, ay: u64, bx: u64, by: u64, py: u64) -> u64
 requires ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64 && ay <= by
 ensures result <= 8192u64 {
-    let v: u64 = match {
-        y <= ay -> ax,
-        y >= by -> bx,
-        _ -> (ax*(by-y)+bx*(y-ay))/(by-ay)
+    let projected: u64 = match {
+        py <= ay -> ax,
+        py >= by -> bx,
+        _ -> (ax*(by-py)+bx*(py-ay))/(by-ay)
     };
-    transition v <= 8192u64 { true -> v, false -> 8192u64 }
+    transition projected <= 8192u64 { true -> projected, false -> 8192u64 }
 }
 
-machine rows(data: @mutable [u8], w: u64, total: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64, length: u64, y: u64, bottom: u64) -> u64
-requires w <= 8192u64 && total <= 33554432u64 && radius > 0u64 && radius <= 1000u64
+machine rows(data: @mutable [u8], width: u64, total: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64, length: u64, py: u64, bottom: u64) -> u64
+requires width <= 8192u64 && total <= 33554432u64 && radius > 0u64 && radius <= 1000u64
     && ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64 && ay <= by && length <= 536870912u64
-    && y < 8192u64 && bottom <= 8192u64
+    && py < 8192u64 && bottom <= 8192u64
 terminates? {
     let margin: u64 = (radius+1u64)/2u64;
-    let top: u64 = low(y,y,margin);
-    let a: u64 = project(ax,ay,bx,by,top);
-    let b: u64 = match ay == by { true -> bx, false -> project(ax,ay,bx,by,y+margin+1u64) };
-    let left: u64 = low(a,b,margin);
-    let right: u64 = high(a,b,margin+1u64,w);
+    let top: u64 = low(py,py,margin);
+    let band_top_x: u64 = project(ax,ay,bx,by,top);
+    let band_bot_x: u64 = match ay == by { true -> bx, false -> project(ax,ay,bx,by,py+margin+1u64) };
+    let left: u64 = low(band_top_x,band_bot_x,margin);
+    let right: u64 = high(band_top_x,band_bot_x,margin+1u64,width);
     let next: u64 = match left < right {
-        true -> scan(data,w,total,count,radius,ax*2u64,ay*2u64,bx*2u64,by*2u64,length,right,left,y),
+        true -> scan(data,width,total,count,radius,ax*2u64,ay*2u64,bx*2u64,by*2u64,length,right,left,py),
         false -> count
     };
-    transition y+1u64 < bottom {
-        true -> rows(data,w,total,next,radius,ax,ay,bx,by,length,y+1u64,bottom),
+    transition py+1u64 < bottom {
+        true -> rows(data,width,total,next,radius,ax,ay,bx,by,length,py+1u64,bottom),
         false -> next
     }
 }
 
-public machine segment(data: @mutable [u8], w: u64, h: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64) -> u64
-requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && radius > 0u64 && radius <= 1000u64
+public machine segment(data: @mutable [u8], width: u64, height: u64, count: u64, radius: u64, ax: u64, ay: u64, bx: u64, by: u64) -> u64
+requires width <= 8192u64 && height <= 8192u64 && width*height <= 33554432u64 && radius > 0u64 && radius <= 1000u64
     && ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64
 terminates? {
     let margin: u64 = (radius+1u64)/2u64;
     let top: u64 = low(ay,by,margin);
-    let bottom: u64 = high(ay,by,margin,h);
+    let bottom: u64 = high(ay,by,margin,height);
     let length: u64 = square(ax*2u64,bx*2u64)+square(ay*2u64,by*2u64);
     transition {
         top >= bottom -> count,
-        ay <= by -> rows(data,w,w*h,count,radius,ax,ay,bx,by,length,top,bottom),
-        _ -> rows(data,w,w*h,count,radius,bx,by,ax,ay,length,top,bottom)
+        ay <= by -> rows(data,width,width*height,count,radius,ax,ay,bx,by,length,top,bottom),
+        _ -> rows(data,width,width*height,count,radius,bx,by,ax,ay,length,top,bottom)
     }
 }
 
@@ -175,8 +175,8 @@ terminates? {
     transition { _ -> commit(data,total,remaining,mode,color) }
 }
 
-machine trace(data: @mutable [u8], w: u64, h: u64, count: u64, radius: u64, pos: u64, stop: u64) -> u64
-requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && radius > 0u64 && radius <= 1000u64 && pos <= 536870912u64 && stop <= 536870912u64
+machine trace(data: @mutable [u8], width: u64, height: u64, count: u64, radius: u64, pos: u64, stop: u64) -> u64
+requires width <= 8192u64 && height <= 8192u64 && width*height <= 33554432u64 && radius > 0u64 && radius <= 1000u64 && pos <= 536870912u64 && stop <= 536870912u64
 terminates? {
     let end: u64 = match pos+8u64 < stop { true -> pos+8u64, false -> pos };
     let ax: u64 = |word|::get(@data[..], pos);
@@ -184,35 +184,35 @@ terminates? {
     let bx: u64 = |word|::get(@data[..], end);
     let by: u64 = |word|::get(@data[..], end+4u64);
     let next: u64 = match ax <= 8192u64 && ay <= 8192u64 && bx <= 8192u64 && by <= 8192u64 {
-        true -> segment(data,w,h,count,radius,ax,ay,bx,by),
+        true -> segment(data,width,height,count,radius,ax,ay,bx,by),
         false -> 33554433u64
     };
-    transition next <= w*h && pos+16u64 < stop {
-        true -> trace(data,w,h,next,radius,pos+8u64,stop),
+    transition next <= width*height && pos+16u64 < stop {
+        true -> trace(data,width,height,next,radius,pos+8u64,stop),
         false -> next
     }
 }
 
-machine strokes(data: @mutable [u8], w: u64, h: u64, pos: u64)
-requires w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && pos <= 536870912u64
+machine strokes(data: @mutable [u8], width: u64, height: u64, pos: u64)
+requires width <= 8192u64 && height <= 8192u64 && width*height <= 33554432u64 && pos <= 536870912u64
 terminates? {
     let stop: u64 = pos + |word|::get(@data[..], pos);
     let mode: u64 = |word|::get(@data[..], pos+4u64);
     let radius: u64 = |word|::get(@data[..], pos+12u64);
     let ok: bool8 = match pos <= 536870880u64 && stop >= pos+24u64 && (stop-pos)%8u64 == 0u64 && stop <= data.length && stop <= 536870912u64 && mode <= 2u64 && radius > 0u64 && radius <= 1000u64 {
         true -> {
-            let count: u64 = trace(data,w,h,0u64,radius,pos+16u64,stop);
-            match count <= w*h {
-                true -> commit(data,w*h,count,mode,pos+8u64),
+            let count: u64 = trace(data,width,height,0u64,radius,pos+16u64,stop);
+            match count <= width*height {
+                true -> commit(data,width*height,count,mode,pos+8u64),
                 false -> {}
             };
-            count <= w*h
+            count <= width*height
         },
         false -> false
     };
     transition {
         pos == data.length -> |word|::put(data, 0u64,0u64),
-        ok && stop <= 536870912u64 -> strokes(data,w,h,stop),
+        ok && stop <= 536870912u64 -> strokes(data,width,height,stop),
         _ -> |word|::put(data, 0u64,11u64)
     }
 }
@@ -230,22 +230,22 @@ terminates? {
 machine inverse(data: @mutable [u8], pos: u64, holes: bool8, white: bool8)
 requires pos <= 536870912u64 && pos+3u64 < data.length
 terminates? {
-    let v: u8 = match white { true -> 255u8, false -> 255u8-data[pos+3u64] };
-    data[pos] = v;
-    data[pos+1u64] = v;
-    data[pos+2u64] = v;
+    let channel: u8 = match white { true -> 255u8, false -> 255u8-data[pos+3u64] };
+    data[pos] = channel;
+    data[pos+1u64] = channel;
+    data[pos+2u64] = channel;
     data[pos+3u64] = 255u8;
-    transition { _ -> mask(data,pos+4u64,holes || v > 0u8,white) }
+    transition { _ -> mask(data,pos+4u64,holes || channel > 0u8,white) }
 }
 
 public machine apply(data: @mutable [u8]) terminates? {
     let op: u64 = |word|::get(@data[..], 0u64);
-    let w: u64 = |word|::get(@data[..], 4u64);
-    let h: u64 = |word|::get(@data[..], 8u64);
+    let width: u64 = |word|::get(@data[..], 4u64);
+    let height: u64 = |word|::get(@data[..], 8u64);
     let start: u64 = |word|::get(@data[..], 12u64);
     transition {
         op == 12u64 && data.length >= 16u64 && data.length%4u64 == 0u64 -> mask(data,16u64,false,false),
-        w > 0u64 && h > 0u64 && w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 && start >= 16u64+13u64*w*h && start <= 536870912u64 -> strokes(data,w,h,start),
+        width > 0u64 && height > 0u64 && width <= 8192u64 && height <= 8192u64 && width*height <= 33554432u64 && start >= 16u64+13u64*width*height && start <= 536870912u64 -> strokes(data,width,height,start),
         _ -> |word|::put(data, 0u64,11u64)
     }
 }

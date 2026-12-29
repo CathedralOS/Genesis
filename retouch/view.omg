@@ -1,5 +1,5 @@
-use {manuscript_software}/painter.omg as paint;
-use {manuscript}/ui.omg;
+use {gui_software}/painter.omg as paint;
+use {gui}/ui.omg;
 use {scribe}/font.omg;
 use {scribe}/outline.omg;
 use {scribe}/layout.omg;
@@ -19,68 +19,68 @@ const QUIET: u32 = 0xa4a9b5ffu32;
 const GOLD: u32 = 0xffba63ffu32;
 const DIM: u32 = 0x737985ffu32;
 
-machine button(p: @mutable |paint|::Painter, s: |draw|::Surface, r: |ui|::Response,
+machine button(painter: @mutable |paint|::Painter, surface: |draw|::Surface, response: |ui|::Response,
     text: @[u8], active: bool8, enabled: bool8) -> bool8 terminates? {
     let bg: u32 = match {
-        active && (r.hovered || r.focused) -> 0xffd6a0ffu32,
+        active && (response.hovered || response.focused) -> 0xffd6a0ffu32,
         active -> GOLD,
-        r.pressed -> 0x515762ffu32,
-        r.hovered || r.focused -> 0x414650ffu32,
+        response.pressed -> 0x515762ffu32,
+        response.hovered || response.focused -> 0x414650ffu32,
         _ -> 0x2c2f36ffu32
     };
     let ink: u32 = match { !enabled -> DIM, active -> BG, _ -> TEXT };
-    |paint|::fill(p,s,r.rect,7,bg) && |paint|::centered(p,s,r.rect,text,14u64,ink)
+    |paint|::fill(painter,surface,response.rect,7,bg) && |paint|::centered(painter,surface,response.rect,text,14u64,ink)
 }
 
-machine number(p: @mutable |paint|::Painter, s: |draw|::Surface, x: i32, y: i32, n: u64) -> bool8 terminates? {
+machine number(painter: @mutable |paint|::Painter, surface: |draw|::Surface, px: i32, py: i32, value: u64) -> bool8 terminates? {
     let digits: [u8; 4] = [
-        (48u64+(n/1000u64)%10u64) as u8,
-        (48u64+(n/100u64)%10u64) as u8,
-        (48u64+(n/10u64)%10u64) as u8,
-        (48u64+n%10u64) as u8
+        (48u64+(value/1000u64)%10u64) as u8,
+        (48u64+(value/100u64)%10u64) as u8,
+        (48u64+(value/10u64)%10u64) as u8,
+        (48u64+value%10u64) as u8
     ];
-    let first: u64 = match { n >= 1000u64 -> 0u64, n >= 100u64 -> 1u64, n >= 10u64 -> 2u64, _ -> 3u64 };
-    |paint|::text(p,s,@digits[first..],x,y,14u64,TEXT)
+    let first: u64 = match { value >= 1000u64 -> 0u64, value >= 100u64 -> 1u64, value >= 10u64 -> 2u64, _ -> 3u64 };
+    |paint|::text(painter,surface,@digits[first..],px,py,14u64,TEXT)
 }
 
-machine message(p: @mutable |paint|::Painter, s: |draw|::Surface, state: @|scene|::State,
+machine message(painter: @mutable |paint|::Painter, surface: |draw|::Surface, state: @|scene|::State,
     path: @[u8]) -> bool8 terminates? {
-    let bar: |draw|::Surface = |draw|::clip(s,348,636,710,42);
-    let n: u64 = state.saved;
+    let bar: |draw|::Surface = |draw|::clip(surface,348,636,710,42);
+    let saved_len: u64 = state.saved;
     let ok: bool8 = match {
-        state.close_pending -> |paint|::text(p,bar,"Unsaved edits. Close again to discard, or export a PNG.",355,662,14u64,GOLD),
-        state.status == 4u32 -> |paint|::text(p,bar,"PNG sent to browser downloads.",355,662,14u64,GOLD),
-        state.status == 3u32 -> |paint|::text(p,bar,"History full. Stroke cancelled. Export to continue in a new image.",355,662,14u64,GOLD),
-        state.status == 2u32 -> |paint|::text(p,bar,"Export failed. Check folder permissions and available space.",355,662,14u64,GOLD),
-        state.status == 1u32 && n <= path.length && n >= 14u64 ->
-            |paint|::text(p,bar,"Saved beside source",355,662,14u64,GOLD)
-            && |paint|::text(p,bar,@path[n-14u64..n],525,662,14u64,TEXT),
-        state.view == |preview|::ORIGINAL -> |paint|::text(p,bar,"Original image   /   Press O to return to the edit",355,662,14u64,GOLD),
-        state.moving -> |paint|::text(p,bar,"Drag to pan    /    0 to fit    /    + and - to zoom",355,662,14u64,QUIET),
-        _ -> |paint|::text(p,bar,"E  Erase      R  Restore      H  Pan      [  ]  Brush size      Ctrl+Z  Undo",355,662,14u64,QUIET)
+        state.close_pending -> |paint|::text(painter,bar,"Unsaved edits. Close again to discard, or export a PNG.",355,662,14u64,GOLD),
+        state.status == 4u32 -> |paint|::text(painter,bar,"PNG sent to browser downloads.",355,662,14u64,GOLD),
+        state.status == 3u32 -> |paint|::text(painter,bar,"History full. Stroke cancelled. Export to continue in a new image.",355,662,14u64,GOLD),
+        state.status == 2u32 -> |paint|::text(painter,bar,"Export failed. Check folder permissions and available space.",355,662,14u64,GOLD),
+        state.status == 1u32 && saved_len <= path.length && saved_len >= 14u64 ->
+            |paint|::text(painter,bar,"Saved beside source",355,662,14u64,GOLD)
+            && |paint|::text(painter,bar,@path[saved_len-14u64..saved_len],525,662,14u64,TEXT),
+        state.view == |preview|::ORIGINAL -> |paint|::text(painter,bar,"Original image   /   Press O to return to the edit",355,662,14u64,GOLD),
+        state.moving -> |paint|::text(painter,bar,"Drag to pan    /    0 to fit    /    + and - to zoom",355,662,14u64,QUIET),
+        _ -> |paint|::text(painter,bar,"E  Erase      R  Restore      H  Pan      [  ]  Brush size      Ctrl+Z  Undo",355,662,14u64,QUIET)
     };
     ok
 }
 
-machine ring(dst: @mutable [u8], s: |draw|::Surface, x: i32, y: i32, r: i32, ink: u32) -> bool8 terminates? {
+machine ring(dst: @mutable [u8], surface: |draw|::Surface, cx: i32, cy: i32, radius: i32, ink: u32) -> bool8 terminates? {
     mutable edges: [|path|::Edge; 4096];
     mutable scratch: [i32; 5200];
-    let outer: u64 = |stroke|::disk(@mutable edges[..],0u64,x,y,r);
-    let count: u64 = |stroke|::disk(@mutable edges[..],outer,x,y,r -% 64);
+    let outer: u64 = |stroke|::disk(@mutable edges[..],0u64,cx,cy,radius);
+    let count: u64 = |stroke|::disk(@mutable edges[..],outer,cx,cy,radius -% 64);
     transition {
-        count <= 4096u64 -> |draw|::fill(dst,s,@edges[..count],true,ink,@mutable scratch[..]),
+        count <= 4096u64 -> |draw|::fill(dst,surface,@edges[..count],true,ink,@mutable scratch[..]),
         _ -> true
     }
 }
 
-machine brush(dst: @mutable [u8], s: |draw|::Surface, doc: @|document|::Document, f: @|scene|::Frame) -> bool8 terminates? {
-    let w: u64 = |cv|::narrow_i32_to_u64_saturating(f.image.area.w);
-    let radius: u64 = match doc.w > 0u64 { true -> (doc.diameter *% w *% 32u64)/doc.w, false -> 0u64 };
-    let r: i32 = match radius < 160u64 { true -> 160, false -> |cv|::narrow_u64_to_i32_saturating(radius) };
-    let x: i32 = f.x *% 64 +% 32;
-    let y: i32 = f.y *% 64 +% 32;
-    let clip: |draw|::Surface = |paint|::clip(s,f.canvas.rect);
-    ring(dst,clip,x,y,r +% 64,0x000000bbu32) && ring(dst,clip,x,y,r,0xffffffddu32)
+machine brush(dst: @mutable [u8], surface: |draw|::Surface, doc: @|document|::Document, view_frame: @|scene|::Frame) -> bool8 terminates? {
+    let area_width: u64 = |cv|::narrow_i32_to_u64_saturating(view_frame.image.area.w);
+    let radius: u64 = match doc.w > 0u64 { true -> (doc.diameter *% area_width *% 32u64)/doc.w, false -> 0u64 };
+    let ring_radius: i32 = match radius < 160u64 { true -> 160, false -> |cv|::narrow_u64_to_i32_saturating(radius) };
+    let cx: i32 = view_frame.x *% 64 +% 32;
+    let cy: i32 = view_frame.y *% 64 +% 32;
+    let clip: |draw|::Surface = |paint|::clip(surface,view_frame.canvas.rect);
+    ring(dst,clip,cx,cy,ring_radius +% 64,0x000000bbu32) && ring(dst,clip,cx,cy,ring_radius,0xffffffddu32)
 }
 
 machine filename(path: @[u8], end: u64) -> u64 terminates? {
@@ -92,82 +92,82 @@ machine filename(path: @[u8], end: u64) -> u64 terminates? {
 }
 
 // Malformed filenames and unsupported glyphs must never prevent editing.
-machine title(p: @mutable |paint|::Painter, s: |draw|::Surface, path: @[u8], end: u64) -> bool8 terminates? {
+machine title(painter: @mutable |paint|::Painter, surface: |draw|::Surface, path: @[u8], end: u64) -> bool8 terminates? {
     let start: u64 = filename(path,end);
-    let ink: |draw|::Surface = |paint|::clip(s,|ui|::rect(189,10,307,44));
+    let ink: |draw|::Surface = |paint|::clip(surface,|ui|::rect(189,10,307,44));
     let shown: bool8 = match start < end && end <= path.length && end-start <= 100u64 {
-        true -> |paint|::text(p,ink,@path[start..end],189,39,16u64,TEXT),
+        true -> |paint|::text(painter,ink,@path[start..end],189,39,16u64,TEXT),
         false -> false
     };
-    shown || |paint|::text(p,ink,"Image",189,39,16u64,QUIET)
+    shown || |paint|::text(painter,ink,"Image",189,39,16u64,QUIET)
 }
 
-machine chrome(p: @mutable |paint|::Painter, s: |draw|::Surface, state: @|scene|::State,
-    doc: @|document|::Document, f: @|scene|::Frame, path: @[u8]) -> bool8 terminates? {
+machine chrome(painter: @mutable |paint|::Painter, surface: |draw|::Surface, state: @|scene|::State,
+    doc: @|document|::Document, view_frame: @|scene|::Frame, path: @[u8]) -> bool8 terminates? {
     let length: i32 = |cv|::narrow_u64_to_i32_saturating((doc.diameter -% 1u64)*%220u64/499u64);
-    let focus: u32 = match f.diameter.focused || f.diameter.hovered { true -> TEXT, false -> GOLD };
+    let focus: u32 = match view_frame.diameter.focused || view_frame.diameter.hovered { true -> TEXT, false -> GOLD };
     let edit: bool8 = !state.moving && state.view != |preview|::ORIGINAL;
     let percent: u64 = |cv|::narrow_i32_to_u64_saturating(state.zoom);
-    |draw|::rect(p.pixels,s,0,0,1080,65,0,PANEL)
-        && |draw|::rect(p.pixels,s,0,65,1080,1,0,DIVIDER)
-        && |draw|::rect(p.pixels,s,794,66,286,568,0,PANEL)
-        && |draw|::rect(p.pixels,s,0,634,1080,46,0,PANEL)
-        && |draw|::rect(p.pixels,s,0,634,1080,1,0,DIVIDER)
-        && |draw|::rect(p.pixels,s,23,19,28,28,14,GOLD)
-        && |draw|::rect(p.pixels,s,31,24,19,18,9,PANEL)
-        && |draw|::rect(p.pixels,s,38,32,14,5,1,GOLD)
-        && |paint|::text(p,s,"Genesis",62,40,21u64,TEXT)
-        && |paint|::text(p,s,"/",163,39,16u64,QUIET)
-        && title(p,s,path,state.base)
-        && (!doc.changed || |draw|::rect(p.pixels,s,504,30,7,7,4,GOLD))
-        && button(p,s,f.undo,"Undo",false,doc.cursor > doc.first)
-        && button(p,s,f.redo,"Redo",false,doc.cursor < doc.end)
-        && button(p,s,f.original,"Original",state.view == |preview|::ORIGINAL,true)
-        && button(p,s,f.save,"Export PNG",true,true)
-        && |paint|::text(p,s,"Retouch",818,120,23u64,TEXT)
-        && button(p,s,f.erase,"Erase",edit && doc.mode == 1u64,true)
-        && button(p,s,f.restore,"Restore",edit && doc.mode == 2u64,true)
-        && button(p,s,f.hand,"Pan",state.moving,true)
-        && |paint|::text(p,s,"Brush size",818,235,15u64,QUIET)
-        && number(p,s,995,235,doc.diameter)
-        && |paint|::text(p,s,"px",1035,235,14u64,QUIET)
-        && |draw|::rect(p.pixels,s,827,263,220,4,2,DIM)
-        && |draw|::rect(p.pixels,s,827,263,length,4,2,GOLD)
-        && |draw|::rect(p.pixels,s,818 +% length,256,18,18,9,focus)
-        && |draw|::rect(p.pixels,s,818,310,238,1,0,DIVIDER)
-        && |paint|::text(p,s,"Edit mask",818,352,18u64,TEXT)
-        && button(p,s,f.alpha,"Preview inverse alpha",state.view == |preview|::ALPHA,true)
-        && button(p,s,f.mask,"Export mask",false,true)
-        && |paint|::text(p,s,"White marks pixels to replace.",818,497,14u64,QUIET)
-        && |paint|::text(p,s,"Opaque images export a",818,523,14u64,QUIET)
-        && |paint|::text(p,s,"full white mask.",818,544,14u64,QUIET)
-        && |draw|::rect(p.pixels,s,818,574,238,1,0,DIVIDER)
-        && number(p,s,818,608,doc.w)
-        && |paint|::text(p,s,"x",861,608,14u64,QUIET)
-        && number(p,s,881,608,doc.h)
-        && |paint|::text(p,s,"px    /    RGBA",925,608,14u64,QUIET)
-        && button(p,s,f.minus,"-",false,state.zoom > 25)
-        && button(p,s,f.fit,"Fit",false,true)
-        && button(p,s,f.plus,"+",false,state.zoom < 1600)
-        && number(p,s,207,662,percent)
-        && |paint|::text(p,s,"% of fit",248,662,14u64,QUIET)
-        && message(p,s,state,path)
+    |draw|::rect(painter.pixels,surface,0,0,1080,65,0,PANEL)
+        && |draw|::rect(painter.pixels,surface,0,65,1080,1,0,DIVIDER)
+        && |draw|::rect(painter.pixels,surface,794,66,286,568,0,PANEL)
+        && |draw|::rect(painter.pixels,surface,0,634,1080,46,0,PANEL)
+        && |draw|::rect(painter.pixels,surface,0,634,1080,1,0,DIVIDER)
+        && |draw|::rect(painter.pixels,surface,23,19,28,28,14,GOLD)
+        && |draw|::rect(painter.pixels,surface,31,24,19,18,9,PANEL)
+        && |draw|::rect(painter.pixels,surface,38,32,14,5,1,GOLD)
+        && |paint|::text(painter,surface,"Genesis",62,40,21u64,TEXT)
+        && |paint|::text(painter,surface,"/",163,39,16u64,QUIET)
+        && title(painter,surface,path,state.base)
+        && (!doc.changed || |draw|::rect(painter.pixels,surface,504,30,7,7,4,GOLD))
+        && button(painter,surface,view_frame.undo,"Undo",false,doc.cursor > doc.first)
+        && button(painter,surface,view_frame.redo,"Redo",false,doc.cursor < doc.end)
+        && button(painter,surface,view_frame.original,"Original",state.view == |preview|::ORIGINAL,true)
+        && button(painter,surface,view_frame.save,"Export PNG",true,true)
+        && |paint|::text(painter,surface,"Retouch",818,120,23u64,TEXT)
+        && button(painter,surface,view_frame.erase,"Erase",edit && doc.mode == 1u64,true)
+        && button(painter,surface,view_frame.restore,"Restore",edit && doc.mode == 2u64,true)
+        && button(painter,surface,view_frame.hand,"Pan",state.moving,true)
+        && |paint|::text(painter,surface,"Brush size",818,235,15u64,QUIET)
+        && number(painter,surface,995,235,doc.diameter)
+        && |paint|::text(painter,surface,"px",1035,235,14u64,QUIET)
+        && |draw|::rect(painter.pixels,surface,827,263,220,4,2,DIM)
+        && |draw|::rect(painter.pixels,surface,827,263,length,4,2,GOLD)
+        && |draw|::rect(painter.pixels,surface,818 +% length,256,18,18,9,focus)
+        && |draw|::rect(painter.pixels,surface,818,310,238,1,0,DIVIDER)
+        && |paint|::text(painter,surface,"Edit mask",818,352,18u64,TEXT)
+        && button(painter,surface,view_frame.alpha,"Preview inverse alpha",state.view == |preview|::ALPHA,true)
+        && button(painter,surface,view_frame.mask,"Export mask",false,true)
+        && |paint|::text(painter,surface,"White marks pixels to replace.",818,497,14u64,QUIET)
+        && |paint|::text(painter,surface,"Opaque images export a",818,523,14u64,QUIET)
+        && |paint|::text(painter,surface,"full white mask.",818,544,14u64,QUIET)
+        && |draw|::rect(painter.pixels,surface,818,574,238,1,0,DIVIDER)
+        && number(painter,surface,818,608,doc.w)
+        && |paint|::text(painter,surface,"x",861,608,14u64,QUIET)
+        && number(painter,surface,881,608,doc.h)
+        && |paint|::text(painter,surface,"px    /    RGBA",925,608,14u64,QUIET)
+        && button(painter,surface,view_frame.minus,"-",false,state.zoom > 25)
+        && button(painter,surface,view_frame.fit,"Fit",false,true)
+        && button(painter,surface,view_frame.plus,"+",false,state.zoom < 1600)
+        && number(painter,surface,207,662,percent)
+        && |paint|::text(painter,surface,"% of fit",248,662,14u64,QUIET)
+        && message(painter,surface,state,path)
 }
 
-public machine frame(screen: @mutable [u8], state: @|scene|::State, f: @|scene|::Frame,
+public machine frame(screen: @mutable [u8], state: @|scene|::State, view_frame: @|scene|::Frame,
     doc: @|document|::Document, data: @[u8], path: @[u8], bytes: @[u8], face: |font|::Face) -> bool8 terminates? {
-    let s: |draw|::Surface = |draw|::surface(1080u64,680u64,4320u64);
-    let ok: bool8 = |draw|::rect(screen,s,0,0,1080,680,0,BG);
-    |preview|::draw(doc,data,screen,4320u64,f.image,state.view);
-    let cursor: bool8 = !state.moving && state.view != |preview|::ORIGINAL && |ui|::contains(f.image.clip,f.x,f.y);
-    let outlined: bool8 = !cursor || brush(screen,s,doc,f);
+    let surface: |draw|::Surface = |draw|::surface(1080u64,680u64,4320u64);
+    let ok: bool8 = |draw|::rect(screen,surface,0,0,1080,680,0,BG);
+    |preview|::draw(doc,data,screen,4320u64,view_frame.image,state.view);
+    let cursor: bool8 = !state.moving && state.view != |preview|::ORIGINAL && |ui|::contains(view_frame.image.clip,view_frame.x,view_frame.y);
+    let outlined: bool8 = !cursor || brush(screen,surface,doc,view_frame);
     mutable glyphs: [|layout|::Glyph; 100];
     mutable points: [|outline|::Point; 1024];
     mutable edges: [|path|::Edge; 3072];
     mutable scratch: [i32; 4200];
-    mutable p: |paint|::Painter = |paint|::Painter {
+    mutable painter: |paint|::Painter = |paint|::Painter {
         pixels: screen, font_bytes: bytes, face: face, glyphs: @mutable glyphs[..],
         points: @mutable points[..], edges: @mutable edges[..], scratch: @mutable scratch[..]
     };
-    ok && outlined && chrome(@mutable p,s,state,doc,f,path)
+    ok && outlined && chrome(@mutable painter,surface,state,doc,view_frame,path)
 }

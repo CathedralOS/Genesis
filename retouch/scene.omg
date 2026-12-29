@@ -1,6 +1,6 @@
 // Application policy lives alongside the document. Slots persist with the
 // tools, but the layout and responses are recomputed for each input sample.
-use {manuscript}/ui.omg;
+use {gui}/ui.omg;
 use {omega}/language/core/numeric/numeric_conversion.omg as cv;
 use document.omg;
 use preview.omg;
@@ -69,48 +69,48 @@ public data Frame [copy] {
     action: u32;
 }
 
-machine register(s: @mutable State, doc: @|document|::Document, e: Event) -> Frame {
+machine register(state: @mutable State, doc: @|document|::Document, event: Event) -> Frame {
     let screen: |ui|::Rect = |ui|::rect(0,0,1080,680);
     let click: u32 = |ui|::CLICK | |ui|::FOCUS;
     let back: u32 = match doc.cursor > doc.first { true -> click, false -> 0u32 };
     let forward: u32 = match doc.cursor < doc.end { true -> click, false -> 0u32 };
     let input: |ui|::Input = |ui|::Input {
-        x: e.x, y: e.y, down: e.down, tab: e.key == 43u32, shift: e.shift,
-        activate: e.key == 40u32, cancel: e.cancel
+        x: event.x, y: event.y, down: event.down, tab: event.key == 43u32, shift: event.shift,
+        activate: event.key == 40u32, cancel: event.cancel
     };
-    |ui|::begin(@mutable s.ui,input);
-    |ui|::register(@mutable s.ui,@mutable s.canvas,|ui|::rect(0,66,794,568),screen,|ui|::DRAG);
-    |ui|::register(@mutable s.ui,@mutable s.undo,|ui|::rect(533,15,72,36),screen,back);
-    |ui|::register(@mutable s.ui,@mutable s.redo,|ui|::rect(613,15,72,36),screen,forward);
-    |ui|::register(@mutable s.ui,@mutable s.original,|ui|::rect(693,15,101,36),screen,click);
-    |ui|::register(@mutable s.ui,@mutable s.save,|ui|::rect(917,13,139,40),screen,click);
+    |ui|::begin(@mutable state.ui,input);
+    |ui|::register(@mutable state.ui,@mutable state.canvas,|ui|::rect(0,66,794,568),screen,|ui|::DRAG);
+    |ui|::register(@mutable state.ui,@mutable state.undo,|ui|::rect(533,15,72,36),screen,back);
+    |ui|::register(@mutable state.ui,@mutable state.redo,|ui|::rect(613,15,72,36),screen,forward);
+    |ui|::register(@mutable state.ui,@mutable state.original,|ui|::rect(693,15,101,36),screen,click);
+    |ui|::register(@mutable state.ui,@mutable state.save,|ui|::rect(917,13,139,40),screen,click);
     mutable row: |ui|::Layout = |ui|::horizontal(|ui|::rect(818,153,238,40),5);
-    |ui|::register(@mutable s.ui,@mutable s.erase,|ui|::take(@mutable row,72),screen,click);
-    |ui|::register(@mutable s.ui,@mutable s.restore,|ui|::take(@mutable row,90),screen,click);
-    |ui|::register(@mutable s.ui,@mutable s.hand,|ui|::take(@mutable row,66),screen,click);
-    |ui|::register(@mutable s.ui,@mutable s.diameter,|ui|::rect(818,248,238,34),screen,click | |ui|::DRAG);
-    |ui|::register(@mutable s.ui,@mutable s.alpha,|ui|::rect(818,371,238,38),screen,click);
-    |ui|::register(@mutable s.ui,@mutable s.mask,|ui|::rect(818,424,238,39),screen,click);
-    |ui|::register(@mutable s.ui,@mutable s.minus,|ui|::rect(22,641,34,32),screen,click);
-    |ui|::register(@mutable s.ui,@mutable s.fit,|ui|::rect(62,641,86,32),screen,click);
-    |ui|::register(@mutable s.ui,@mutable s.plus,|ui|::rect(154,641,34,32),screen,click);
-    |ui|::resolve(@mutable s.ui);
+    |ui|::register(@mutable state.ui,@mutable state.erase,|ui|::take(@mutable row,72),screen,click);
+    |ui|::register(@mutable state.ui,@mutable state.restore,|ui|::take(@mutable row,90),screen,click);
+    |ui|::register(@mutable state.ui,@mutable state.hand,|ui|::take(@mutable row,66),screen,click);
+    |ui|::register(@mutable state.ui,@mutable state.diameter,|ui|::rect(818,248,238,34),screen,click | |ui|::DRAG);
+    |ui|::register(@mutable state.ui,@mutable state.alpha,|ui|::rect(818,371,238,38),screen,click);
+    |ui|::register(@mutable state.ui,@mutable state.mask,|ui|::rect(818,424,238,39),screen,click);
+    |ui|::register(@mutable state.ui,@mutable state.minus,|ui|::rect(22,641,34,32),screen,click);
+    |ui|::register(@mutable state.ui,@mutable state.fit,|ui|::rect(62,641,86,32),screen,click);
+    |ui|::register(@mutable state.ui,@mutable state.plus,|ui|::rect(154,641,34,32),screen,click);
+    |ui|::resolve(@mutable state.ui);
     Frame {
-        canvas: |ui|::response(@s.ui,@s.canvas),
-        erase: |ui|::response(@s.ui,@s.erase),
-        restore: |ui|::response(@s.ui,@s.restore),
-        hand: |ui|::response(@s.ui,@s.hand),
-        diameter: |ui|::response(@s.ui,@s.diameter),
-        undo: |ui|::response(@s.ui,@s.undo),
-        redo: |ui|::response(@s.ui,@s.redo),
-        original: |ui|::response(@s.ui,@s.original),
-        alpha: |ui|::response(@s.ui,@s.alpha),
-        save: |ui|::response(@s.ui,@s.save),
-        mask: |ui|::response(@s.ui,@s.mask),
-        minus: |ui|::response(@s.ui,@s.minus),
-        plus: |ui|::response(@s.ui,@s.plus),
-        fit: |ui|::response(@s.ui,@s.fit),
-        x: e.x, y: e.y, ..
+        canvas: |ui|::response(@state.ui,@state.canvas),
+        erase: |ui|::response(@state.ui,@state.erase),
+        restore: |ui|::response(@state.ui,@state.restore),
+        hand: |ui|::response(@state.ui,@state.hand),
+        diameter: |ui|::response(@state.ui,@state.diameter),
+        undo: |ui|::response(@state.ui,@state.undo),
+        redo: |ui|::response(@state.ui,@state.redo),
+        original: |ui|::response(@state.ui,@state.original),
+        alpha: |ui|::response(@state.ui,@state.alpha),
+        save: |ui|::response(@state.ui,@state.save),
+        mask: |ui|::response(@state.ui,@state.mask),
+        minus: |ui|::response(@state.ui,@state.minus),
+        plus: |ui|::response(@state.ui,@state.plus),
+        fit: |ui|::response(@state.ui,@state.fit),
+        x: event.x, y: event.y, ..
     }
 }
 
@@ -118,102 +118,102 @@ machine limit(value: i32, low: i32, high: i32) -> i32 {
     transition { value < low -> low, value > high -> high, _ -> value }
 }
 
-machine options(s: @mutable State, doc: @mutable |document|::Document, f: @mutable Frame, e: Event) {
+machine options(state: @mutable State, doc: @mutable |document|::Document, view_frame: @mutable Frame, event: Event) {
     let size: i32 = |cv|::narrow_u64_to_i32_saturating(doc.diameter);
     let selected: i32 = match {
-        f.diameter.pressed || f.diameter.released -> 1 +% (limit(e.x -% 827,0,220) *% 499)/220,
-        e.key == 47u32 || (f.diameter.focused && e.key == 80u32) -> size -% 4,
-        e.key == 48u32 || (f.diameter.focused && e.key == 79u32) -> size +% 4,
+        view_frame.diameter.pressed || view_frame.diameter.released -> 1 +% (limit(event.x -% 827,0,220) *% 499)/220,
+        event.key == 47u32 || (view_frame.diameter.focused && event.key == 80u32) -> size -% 4,
+        event.key == 48u32 || (view_frame.diameter.focused && event.key == 79u32) -> size +% 4,
         _ -> size
     };
     doc.diameter = |cv|::narrow_i32_to_u64_saturating(limit(selected,1,500));
     match {
-        f.save.clicked || (e.ctrl && e.key == 22u32) -> { f.action = EXPORT; },
-        f.mask.clicked -> { f.action = MASK; },
-        f.erase.clicked || e.key == 8u32 -> {
+        view_frame.save.clicked || (event.ctrl && event.key == 22u32) -> { view_frame.action = EXPORT; },
+        view_frame.mask.clicked -> { view_frame.action = MASK; },
+        view_frame.erase.clicked || event.key == 8u32 -> {
             doc.mode = 1u64;
-            s.moving = false;
-            s.view = |preview|::EDIT;
+            state.moving = false;
+            state.view = |preview|::EDIT;
         },
-        f.restore.clicked || e.key == 21u32 -> {
+        view_frame.restore.clicked || event.key == 21u32 -> {
             doc.mode = 2u64;
-            s.moving = false;
-            s.view = |preview|::EDIT;
+            state.moving = false;
+            state.view = |preview|::EDIT;
         },
-        f.hand.clicked || e.key == 11u32 -> { s.moving = true; },
-        f.alpha.clicked || e.key == 16u32 -> {
-            s.view = match s.view == |preview|::ALPHA { true -> |preview|::EDIT, false -> |preview|::ALPHA };
+        view_frame.hand.clicked || event.key == 11u32 -> { state.moving = true; },
+        view_frame.alpha.clicked || event.key == 16u32 -> {
+            state.view = match state.view == |preview|::ALPHA { true -> |preview|::EDIT, false -> |preview|::ALPHA };
         },
-        f.original.clicked || e.key == 18u32 -> {
-            s.view = match s.view == |preview|::ORIGINAL { true -> |preview|::EDIT, false -> |preview|::ORIGINAL };
+        view_frame.original.clicked || event.key == 18u32 -> {
+            state.view = match state.view == |preview|::ORIGINAL { true -> |preview|::EDIT, false -> |preview|::ORIGINAL };
         },
-        f.fit.clicked || e.key == 39u32 -> { s.zoom = 100; s.pan_x = 0; s.pan_y = 0; },
-        f.minus.clicked || e.key == 45u32 -> { s.zoom = limit(s.zoom/2,25,1600); },
-        f.plus.clicked || e.key == 46u32 -> { s.zoom = limit(s.zoom *% 2,25,1600); },
+        view_frame.fit.clicked || event.key == 39u32 -> { state.zoom = 100; state.pan_x = 0; state.pan_y = 0; },
+        view_frame.minus.clicked || event.key == 45u32 -> { state.zoom = limit(state.zoom/2,25,1600); },
+        view_frame.plus.clicked || event.key == 46u32 -> { state.zoom = limit(state.zoom *% 2,25,1600); },
         _ -> {}
     };
 }
 
-public machine update(s: @mutable State, doc: @mutable |document|::Document, data: @mutable [u8], e: Event) -> Frame terminates? {
-    mutable f: Frame = register(s,doc,e);
-    let canvas: |ui|::Rect = |ui|::inset(f.canvas.rect,24,24);
-    match s.zoom == 0 { true -> { s.zoom = 100; }, false -> {} };
-    match e.down || e.key != 0u32 || e.cancel {
-        true -> { s.close_pending = false; s.status = 0u32; },
+public machine update(state: @mutable State, doc: @mutable |document|::Document, data: @mutable [u8], event: Event) -> Frame terminates? {
+    mutable view_frame: Frame = register(state,doc,event);
+    let canvas: |ui|::Rect = |ui|::inset(view_frame.canvas.rect,24,24);
+    match state.zoom == 0 { true -> { state.zoom = 100; }, false -> {} };
+    match event.down || event.key != 0u32 || event.cancel {
+        true -> { state.close_pending = false; state.status = 0u32; },
         false -> {}
     };
-    let free: bool8 = !f.canvas.pressed && !f.canvas.released && doc.staged == 0u64 && !e.cancel;
+    let free: bool8 = !view_frame.canvas.pressed && !view_frame.canvas.released && doc.staged == 0u64 && !event.cancel;
     match free {
         true -> {
-            options(s,doc,@mutable f,e);
-            let back: bool8 = f.undo.clicked || (e.ctrl && !e.shift && e.key == 29u32);
-            let forward: bool8 = f.redo.clicked || (e.ctrl && ((e.shift && e.key == 29u32) || e.key == 28u32));
+            options(state,doc,@mutable view_frame,event);
+            let back: bool8 = view_frame.undo.clicked || (event.ctrl && !event.shift && event.key == 29u32);
+            let forward: bool8 = view_frame.redo.clicked || (event.ctrl && ((event.shift && event.key == 29u32) || event.key == 28u32));
             match back || forward {
                 true -> {
                     _ = |document|::undo(doc,data,forward);
-                    s.view = |preview|::EDIT;
+                    state.view = |preview|::EDIT;
                 },
                 false -> {}
             };
         },
         false -> {}
     };
-    let zero: |preview|::Projection = |preview|::project(doc,canvas,s.zoom,0,0);
+    let zero: |preview|::Projection = |preview|::project(doc,canvas,state.zoom,0,0);
     let mx: i32 = (zero.area.w +% canvas.w)/2 -% 12;
     let my: i32 = (zero.area.h +% canvas.h)/2 -% 12;
-    match s.moving && (f.canvas.pressed || f.canvas.released) {
+    match state.moving && (view_frame.canvas.pressed || view_frame.canvas.released) {
         true -> {
-            s.pan_x = limit(s.origin_x +% f.canvas.dx,0 -% mx,mx);
-            s.pan_y = limit(s.origin_y +% f.canvas.dy,0 -% my,my);
+            state.pan_x = limit(state.origin_x +% view_frame.canvas.dx,0 -% mx,mx);
+            state.pan_y = limit(state.origin_y +% view_frame.canvas.dy,0 -% my,my);
         },
         false -> {
-            s.pan_x = limit(s.pan_x,0 -% mx,mx);
-            s.pan_y = limit(s.pan_y,0 -% my,my);
+            state.pan_x = limit(state.pan_x,0 -% mx,mx);
+            state.pan_y = limit(state.pan_y,0 -% my,my);
         }
     };
-    match !f.canvas.pressed && !f.canvas.released {
-        true -> { s.origin_x = s.pan_x; s.origin_y = s.pan_y; s.overflow = false; },
+    match !view_frame.canvas.pressed && !view_frame.canvas.released {
+        true -> { state.origin_x = state.pan_x; state.origin_y = state.pan_y; state.overflow = false; },
         false -> {}
     };
-    f.image = |preview|::project(doc,canvas,s.zoom,s.pan_x,s.pan_y);
-    let hit: bool8 = |ui|::contains(f.image.clip,e.x,e.y);
+    view_frame.image = |preview|::project(doc,canvas,state.zoom,state.pan_x,state.pan_y);
+    let hit: bool8 = |ui|::contains(view_frame.image.clip,event.x,event.y);
     match {
-        f.canvas.cancelled || e.cancel -> |document|::finish(doc,data,false),
-        !s.moving && !s.overflow && s.view != |preview|::ORIGINAL && (f.canvas.pressed || f.canvas.released) -> {
-            let x: u64 = |preview|::sample(e.x,f.image.area.x,f.image.area.w,doc.w);
-            let y: u64 = |preview|::sample(e.y,f.image.area.y,f.image.area.h,doc.h);
-            let ok: bool8 = !hit || |document|::point(doc,data,x,y);
+        view_frame.canvas.cancelled || event.cancel -> |document|::finish(doc,data,false),
+        !state.moving && !state.overflow && state.view != |preview|::ORIGINAL && (view_frame.canvas.pressed || view_frame.canvas.released) -> {
+            let px: u64 = |preview|::sample(event.x,view_frame.image.area.x,view_frame.image.area.w,doc.w);
+            let py: u64 = |preview|::sample(event.y,view_frame.image.area.y,view_frame.image.area.h,doc.h);
+            let ok: bool8 = !hit || |document|::point(doc,data,px,py);
             match {
                 !ok -> {
                     |document|::finish(doc,data,false);
-                    s.overflow = true;
-                    s.status = 3u32;
+                    state.overflow = true;
+                    state.status = 3u32;
                 },
-                f.canvas.released || !hit -> |document|::finish(doc,data,true),
+                view_frame.canvas.released || !hit -> |document|::finish(doc,data,true),
                 _ -> {}
             };
         },
         _ -> {}
     };
-    f
+    view_frame
 }
