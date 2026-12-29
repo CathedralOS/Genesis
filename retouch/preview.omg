@@ -1,6 +1,6 @@
 // Device pixels are half open. The image origin stays unchanged by clipping.
 // Sample at pixel centers for both the preview and the pointer.
-use {manuscript}/ui.omg;
+use {gui}/ui.omg;
 use {omega}/language/core/numeric/numeric_conversion.omg as cv;
 use document.omg;
 
@@ -22,13 +22,13 @@ machine dimension(span: i32, zoom: i32, numerator: i32, denominator: i32) -> i32
 }
 
 public machine project(doc: @|document|::Document, viewport: |ui|::Rect, zoom: i32, dx: i32, dy: i32) -> Projection {
-    let w: i32 = |cv|::narrow_u64_to_i32_saturating(doc.w);
-    let h: i32 = |cv|::narrow_u64_to_i32_saturating(doc.h);
-    let across: bool8 = (viewport.w as i64)*(h as i64) <= (viewport.h as i64)*(w as i64);
+    let width: i32 = |cv|::narrow_u64_to_i32_saturating(doc.w);
+    let height: i32 = |cv|::narrow_u64_to_i32_saturating(doc.h);
+    let across: bool8 = (viewport.w as i64)*(height as i64) <= (viewport.h as i64)*(width as i64);
     let span: i32 = match across { true -> viewport.w, false -> viewport.h };
-    let base: i32 = match across { true -> w, false -> h };
-    let rw: i32 = dimension(span,zoom,w,base);
-    let rh: i32 = dimension(span,zoom,h,base);
+    let base: i32 = match across { true -> width, false -> height };
+    let rw: i32 = dimension(span,zoom,width,base);
+    let rh: i32 = dimension(span,zoom,height,base);
     let left: i32 = |cv|::narrow_i64_to_i32_saturating((viewport.x as i64)+(dx as i64)+((viewport.w as i64)-(rw as i64))/2);
     let top: i32 = |cv|::narrow_i64_to_i32_saturating((viewport.y as i64)+(dy as i64)+((viewport.h as i64)-(rh as i64))/2);
     let area: |ui|::Rect = |ui|::rect(left,top,rw,rh);
@@ -45,69 +45,69 @@ public machine sample(point: i32, origin: i32, span: i32, pixels: u64) -> u64 {
 }
 
 machine blend(channel: u8, alpha: u64, bg: u64) -> u8 {
-    let v: u64 = ((channel as u64)*%alpha +% bg*%(255u64-%alpha) +% 127u64)/255u64;
-    |cv|::narrow_u64_to_u8_wrapping(v)
+    let mixed: u64 = ((channel as u64)*%alpha +% bg*%(255u64-%alpha) +% 127u64)/255u64;
+    |cv|::narrow_u64_to_u8_wrapping(mixed)
 }
 
 // Erasing and restoring preserve the source RGB wherever alpha is nonzero.
 // The live coverage plane is consumed only when the gesture commits.
-machine pixel(screen: @mutable [u8], k: u64, data: @[u8], n: u64, index: u64,
+machine pixel(screen: @mutable [u8], screen_off: u64, data: @[u8], pixel_count: u64, index: u64,
     view: u32, mode: u64, live: bool8, bg: u64) {
     let dst: u64 = 16u64 +% 4u64 *% index;
-    let src: u64 = dst +% 4u64 *% n;
-    let mask: u64 = 16u64 +% 12u64 *% n +% index;
-    match k < 1073741824u64 && k+3u64 < screen.length && dst < 536870912u64 && dst+3u64 < data.length
+    let src: u64 = dst +% 4u64 *% pixel_count;
+    let mask: u64 = 16u64 +% 12u64 *% pixel_count +% index;
+    match screen_off < 1073741824u64 && screen_off+3u64 < screen.length && dst < 536870912u64 && dst+3u64 < data.length
         && src < data.length && src+%1u64 < data.length && src+%2u64 < data.length && src < 536870912u64 && src+3u64 < data.length && mask < data.length {
         true -> {
             let amount: u64 = match live { true -> data[mask] as u64, false -> 0u64 };
             let base: u64 = data[src+3u64] as u64;
             let target: u64 = match mode == 2u64 { true -> base, false -> 0u64 };
-            let a: u64 = match view == ORIGINAL {
+            let alpha: u64 = match view == ORIGINAL {
                 true -> base,
                 false -> ((data[dst+3u64] as u64)*%(255u64-%amount) +% target*%amount +% 127u64)/255u64
             };
             match view == ALPHA {
                 true -> {
-                    let gray: u8 = |cv|::narrow_u64_to_u8_wrapping(255u64 -% a);
-                    screen[k] = gray;
-                    screen[k+1u64] = gray;
-                    screen[k+2u64] = gray;
+                    let gray: u8 = |cv|::narrow_u64_to_u8_wrapping(255u64 -% alpha);
+                    screen[screen_off] = gray;
+                    screen[screen_off+1u64] = gray;
+                    screen[screen_off+2u64] = gray;
                 },
                 false -> {
-                    screen[k] = blend(data[src],a,bg);
-                    screen[k+1u64] = blend(data[src+%1u64],a,bg);
-                    screen[k+2u64] = blend(data[src+%2u64],a,bg);
+                    screen[screen_off] = blend(data[src],alpha,bg);
+                    screen[screen_off+1u64] = blend(data[src+%1u64],alpha,bg);
+                    screen[screen_off+2u64] = blend(data[src+%2u64],alpha,bg);
                 }
             };
-            screen[k+3u64] = 255u8;
+            screen[screen_off+3u64] = 255u8;
         },
         false -> {}
     };
 }
 
 machine scan(doc: @|document|::Document, data: @[u8], screen: @mutable [u8], stride: u64,
-    p: Projection, view: u32, x: i32, y: i32, right: i32, bottom: i32)
+    proj: Projection, view: u32, px: i32, py: i32, right: i32, bottom: i32)
 terminates? {
-    let sx: u64 = sample(x,p.area.x,p.area.w,doc.w);
-    let sy: u64 = sample(y,p.area.y,p.area.h,doc.h);
+    let sx: u64 = sample(px,proj.area.x,proj.area.w,doc.w);
+    let sy: u64 = sample(py,proj.area.y,proj.area.h,doc.h);
     let index: u64 = sy *% doc.w +% sx;
-    let k: u64 = |cv|::narrow_i32_to_u64_saturating(y) *% stride +% 4u64 *% |cv|::narrow_i32_to_u64_saturating(x);
-    let bg: u64 = match (x/12 +% y/12)%2 == 0 { true -> 182u64, false -> 214u64 };
-    pixel(screen,k,data,doc.w *% doc.h,index,view,doc.mode,doc.staged > 0u64,bg);
+    let screen_off: u64 = |cv|::narrow_i32_to_u64_saturating(py) *% stride +% 4u64 *% |cv|::narrow_i32_to_u64_saturating(px);
+    let bg: u64 = match (px/12 +% py/12)%2 == 0 { true -> 182u64, false -> 214u64 };
+    pixel(screen,screen_off,data,doc.w *% doc.h,index,view,doc.mode,doc.staged > 0u64,bg);
     transition {
-        x +% 1 < right -> scan(doc,data,screen,stride,p,view,x +% 1,y,right,bottom),
-        y +% 1 < bottom -> scan(doc,data,screen,stride,p,view,p.clip.x,y +% 1,right,bottom),
+        px +% 1 < right -> scan(doc,data,screen,stride,proj,view,px +% 1,py,right,bottom),
+        py +% 1 < bottom -> scan(doc,data,screen,stride,proj,view,proj.clip.x,py +% 1,right,bottom),
         _ -> {}
     }
 }
 
 public machine draw(doc: @|document|::Document, data: @[u8], screen: @mutable [u8], stride: u64,
-    p: Projection, view: u32) terminates? {
-    let right: i32 = |ui|::right(p.clip);
-    let bottom: i32 = |ui|::bottom(p.clip);
+    proj: Projection, view: u32) terminates? {
+    let right: i32 = |ui|::right(proj.clip);
+    let bottom: i32 = |ui|::bottom(proj.clip);
     transition {
-        p.clip.x >= 0 && p.clip.y >= 0 && right > p.clip.x && bottom > p.clip.y ->
-            scan(doc,data,screen,stride,p,view,p.clip.x,p.clip.y,right,bottom),
+        proj.clip.x >= 0 && proj.clip.y >= 0 && right > proj.clip.x && bottom > proj.clip.y ->
+            scan(doc,data,screen,stride,proj,view,proj.clip.x,proj.clip.y,right,bottom),
         _ -> {}
     }
 }

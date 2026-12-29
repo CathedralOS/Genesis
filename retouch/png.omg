@@ -15,61 +15,61 @@ public machine inspect(src: @[u8]) -> |document|::Document terminates? {
         true -> |png|::probe(src,limits()),
         false -> |png|::ProbeResult { .. }
     };
-    let w: u64 = info.desc.width as u64;
-    let h: u64 = info.desc.height as u64;
+    let width: u64 = info.desc.width as u64;
+    let height: u64 = info.desc.height as u64;
     transition {
-        info.status == 0u8 && info.bit_depth <= 8u8 && w > 0u64 && h > 0u64
-            && w <= 8192u64 && h <= 8192u64 && w*h <= 33554432u64 -> |document|::init(w,h),
+        info.status == 0u8 && info.bit_depth <= 8u8 && width > 0u64 && height > 0u64
+            && width <= 8192u64 && height <= 8192u64 && width*height <= 33554432u64 -> |document|::init(width,height),
         _ -> |document|::Document { .. }
     }
 }
 
-machine expand(data: @mutable [u8], i: u64, n: u64, channels: u64)
-requires n <= 33554432u64 && i <= n && channels >= 1u64 && channels <= 4u64
+machine expand(data: @mutable [u8], pixel_idx: u64, pixel_count: u64, channels: u64)
+requires pixel_count <= 33554432u64 && pixel_idx <= pixel_count && channels >= 1u64 && channels <= 4u64
 terminates? {
-    let a: u64 = 16u64+i*channels;
-    let b: u64 = 16u64+4u64*(n+i);
-    let a1: u64 = a +% 1u64;
-    let a2: u64 = a +% 2u64;
-    let a3: u64 = a +% 3u64;
-    let b1: u64 = b +% 1u64;
-    let b2: u64 = b +% 2u64;
-    let b3: u64 = b +% 3u64;
-    match i < n && a < data.length && a1 < data.length && a2 < data.length && a3 < data.length
-        && b < data.length && b1 < data.length && b2 < data.length && b3 < data.length {
+    let src_off: u64 = 16u64+pixel_idx*channels;
+    let dst_off: u64 = 16u64+4u64*(pixel_count+pixel_idx);
+    let src1: u64 = src_off +% 1u64;
+    let src2: u64 = src_off +% 2u64;
+    let src3: u64 = src_off +% 3u64;
+    let dst1: u64 = dst_off +% 1u64;
+    let dst2: u64 = dst_off +% 2u64;
+    let dst3: u64 = dst_off +% 3u64;
+    match pixel_idx < pixel_count && src_off < data.length && src1 < data.length && src2 < data.length && src3 < data.length
+        && dst_off < data.length && dst1 < data.length && dst2 < data.length && dst3 < data.length {
         true -> {
-            let r: u8 = data[a];
-            let g: u8 = match channels >= 3u64 { true -> data[a1], false -> r };
-            let blue: u8 = match channels >= 3u64 { true -> data[a2], false -> r };
-            let alpha: u8 = match channels { 4u64 -> data[a3], 2u64 -> data[a1], _ -> 255u8 };
-            data[b] = r;
-            data[b1] = g;
-            data[b2] = blue;
-            data[b3] = alpha;
+            let red: u8 = data[src_off];
+            let green: u8 = match channels >= 3u64 { true -> data[src1], false -> red };
+            let blue: u8 = match channels >= 3u64 { true -> data[src2], false -> red };
+            let alpha: u8 = match channels { 4u64 -> data[src3], 2u64 -> data[src1], _ -> 255u8 };
+            data[dst_off] = red;
+            data[dst1] = green;
+            data[dst2] = blue;
+            data[dst3] = alpha;
         },
         false -> {}
     };
-    transition { i < n -> expand(data,i+1u64,n,channels), _ -> {} }
+    transition { pixel_idx < pixel_count -> expand(data,pixel_idx+1u64,pixel_count,channels), _ -> {} }
 }
 
 public machine decode(doc: @|document|::Document, data: @mutable [u8], src: @[u8], scratch: @mutable [u8], compressed: @mutable [u8]) -> bool8
 terminates? {
-    let n: u64 = doc.w *% doc.h;
-    let end: u64 = 16u64 +% 4u64 *% n;
-    let decoded: u64 = match n > 0u64 && n <= 33554432u64 && end >= 16u64 && end <= 1073741824u64 && end <= data.length && 16u64+8u64*n <= data.length
+    let pixel_count: u64 = doc.w *% doc.h;
+    let end: u64 = 16u64 +% 4u64 *% pixel_count;
+    let decoded: u64 = match pixel_count > 0u64 && pixel_count <= 33554432u64 && end >= 16u64 && end <= 1073741824u64 && end <= data.length && 16u64+8u64*pixel_count <= data.length
         && src.length <= 1073741824u64 && scratch.length <= 1073741824u64 && compressed.length <= 1073741824u64 {
         true -> {
-            let r: |png|::DecodeResult = |png|::decode(src,compressed,scratch,@mutable data[16u64..end],limits());
-            match r.status == 0u8 && r.bytes_written % n == 0u64 {
-                true -> r.bytes_written/n,
+            let dec: |png|::DecodeResult = |png|::decode(src,compressed,scratch,@mutable data[16u64..end],limits());
+            match dec.status == 0u8 && dec.bytes_written % pixel_count == 0u64 {
+                true -> dec.bytes_written/pixel_count,
                 false -> 0u64
             }
         },
         false -> 0u64
     };
-    let ready: bool8 = match n <= 33554432u64 && decoded >= 1u64 && decoded <= 4u64 {
+    let ready: bool8 = match pixel_count <= 33554432u64 && decoded >= 1u64 && decoded <= 4u64 {
         true -> {
-            expand(data,0u64,n,decoded);
+            expand(data,0u64,pixel_count,decoded);
             |document|::rebuild(doc,data)
         },
         false -> false
@@ -79,10 +79,10 @@ terminates? {
 
 public machine encode(doc: @|document|::Document, data: @mutable [u8], scratch: @mutable [u8], dst: @mutable [u8], mask: bool8) -> u64
 terminates? {
-    let w: u64 = doc.w;
-    let h: u64 = doc.h;
-    let stop: u64 = 16u64 +% 4u64 *% w *% h;
-    let count: u64 = match w > 0u64 && w <= 8192u64 && h > 0u64 && h <= 8192u64
+    let width: u64 = doc.w;
+    let height: u64 = doc.h;
+    let stop: u64 = 16u64 +% 4u64 *% width *% height;
+    let count: u64 = match width > 0u64 && width <= 8192u64 && height > 0u64 && height <= 8192u64
         && stop >= 16u64 && stop <= data.length && stop <= 1073741824u64 && scratch.length <= 1073741824u64 && dst.length <= 1073741824u64 {
         true -> {
             match mask {
@@ -92,7 +92,7 @@ terminates? {
                 },
                 false -> {}
             };
-            let result: |png|::EncodeResult = |png|::encode_8bit(@data[16u64..stop],w as u32,h as u32,6u8,scratch,dst);
+            let result: |png|::EncodeResult = |png|::encode_8bit(@data[16u64..stop],width as u32,height as u32,6u8,scratch,dst);
             let ok: bool8 = !mask || |document|::rebuild(doc,data);
             match ok && result.status == 0u8 { true -> result.bytes_written, false -> 0u64 }
         },

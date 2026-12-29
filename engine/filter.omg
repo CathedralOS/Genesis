@@ -10,12 +10,12 @@ use {system}/virtual_memory/virtual_memory.omg as vm;
 use {omega}/language/core/process/process_exit.omg as exit;
 use {omega}/language/core/authority/process_authority.omg as process;
 
-machine same(a: @[u8], b: @[u8], pos: u64) -> bool8 terminates? {
+machine same(lhs: @[u8], rhs: @[u8], pos: u64) -> bool8 terminates? {
     transition {
-        a.length != b.length -> false,
-        pos >= a.length || pos >= b.length -> true,
-        a[pos] != b[pos] -> false,
-        _ -> same(a,b,pos+1u64)
+        lhs.length != rhs.length -> false,
+        pos >= lhs.length || pos >= rhs.length -> true,
+        lhs[pos] != rhs[pos] -> false,
+        _ -> same(lhs,rhs,pos+1u64)
     }
 }
 
@@ -48,14 +48,14 @@ machine decimal(digits: @[u8], pos: u64, value: u64) -> u64 terminates? {
 
 machine number(index: u64) -> u64 terminates? reaches |process|::ProcessArguments {
     mutable digits: [u8; 8];
-    let n: u64 = match |args|::ProcessArgumentReader::read_argument(index,@mutable digits[..]) {
+    let parsed: u64 = match |args|::ProcessArgumentReader::read_argument(index,@mutable digits[..]) {
         |args|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 8u64 {
             true -> decimal(@digits[..length],0u64,0u64),
             false -> 99999u64
         },
         _ -> 99999u64
     };
-    n
+    parsed
 }
 
 machine end(index: u64) -> bool8 reaches |process|::ProcessArguments {
@@ -96,19 +96,19 @@ terminates? blocks? reaches |process|::StandardInput + |process|::StandardOutput
     }
 }
 
-machine allocate(op: u64, w: u64, h: u64, a: u64, b: u64, c: u64) -> i32
-requires w > 0u64 && h > 0u64 && w <= 8192u64 && h <= 8192u64
+machine allocate(op: u64, width: u64, height: u64, arg1: u64, arg2: u64, arg3: u64) -> i32
+requires width > 0u64 && height > 0u64 && width <= 8192u64 && height <= 8192u64
 terminates? blocks? reaches |vm|::OsPageMemory + |process|::StandardInput + |process|::StandardOutput {
-    let stop: u64 = 16u64+w*h*4u64;
-    let size: u64 = match op == 5u64 { true -> stop+w*h*4u64, false -> stop };
+    let stop: u64 = 16u64+width*height*4u64;
+    let size: u64 = match op == 5u64 { true -> stop+width*height*4u64, false -> stop };
     let status: i32 = match |pages|::allocate_bytes(|vm|::page_round_up_4k(size)) {
         |pages|::ZeroedAllocation::<u8>::Failed -> 3,
         |pages|::ZeroedAllocation::<u8>::Ready { storage } -> {
             mutable buffer: |pages|::PageBuffer<u8> = move storage;
             let data: @mutable [u8] = |pages|::as_mut_slice(@mutable buffer);
-            |word|::put(data,4u64,a);
-            |word|::put(data,8u64,b);
-            |word|::put(data,12u64,c);
+            |word|::put(data,4u64,arg1);
+            |word|::put(data,8u64,arg2);
+            |word|::put(data,12u64,arg3);
             let code: i32 = match 16u64 < stop && stop <= size && size <= data.length {
                 true -> blocks? stream(@mutable data[..size],stop,op),
                 false -> 3
@@ -122,21 +122,21 @@ terminates? blocks? reaches |vm|::OsPageMemory + |process|::StandardInput + |pro
 
 machine run(op: u64) -> i32
 terminates? blocks? reaches |vm|::OsPageMemory + |process|::StandardInput + |process|::StandardOutput + |process|::ProcessArguments {
-    let w: u64 = number(2u64);
-    let h: u64 = number(3u64);
-    let a: u64 = number(4u64);
-    let b: u64 = number(5u64);
-    let c: u64 = number(6u64);
+    let width: u64 = number(2u64);
+    let height: u64 = number(3u64);
+    let arg1: u64 = number(4u64);
+    let arg2: u64 = number(5u64);
+    let arg3: u64 = number(6u64);
     let valid: bool8 = match {
-        op == 3u64 -> a <= 200u64 && b <= 200u64 && c <= 200u64 && end(7u64),
-        op == 5u64 -> a <= 60u64 && end(5u64),
+        op == 3u64 -> arg1 <= 200u64 && arg2 <= 200u64 && arg3 <= 200u64 && end(7u64),
+        op == 5u64 -> arg1 <= 60u64 && end(5u64),
         op == 12u64 -> end(4u64),
         _ -> false
     };
     transition {
-        !valid || w == 0u64 || h == 0u64 || w > 8192u64 || h > 8192u64 || w*h > 33554432u64 -> 2,
-        op == 3u64 -> blocks? allocate(op,w,h,a,b,c),
-        _ -> blocks? allocate(op,w,h,w,h,a)
+        !valid || width == 0u64 || height == 0u64 || width > 8192u64 || height > 8192u64 || width*height > 33554432u64 -> 2,
+        op == 3u64 -> blocks? allocate(op,width,height,arg1,arg2,arg3),
+        _ -> blocks? allocate(op,width,height,width,height,arg1)
     }
 }
 
